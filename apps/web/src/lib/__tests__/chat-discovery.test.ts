@@ -39,7 +39,9 @@ it('discovers alignment and routes it to the shared model executor from chat', a
 
 it('advertises the optional landing length and slab opening in both stair tool catalogues', () => {
   const chat = searchChatTools('create_stair');
-  expect(mcpDiscovery('search_tools', { query: 'create_stair' }).tools).toMatchObject([{ name: 'create_stair', inputSchema: chat.tools[0].inputSchema }]);
+  expect(mcpDiscovery('search_tools', { query: 'create_stair' })).toMatchObject({
+    tools: [{ name: 'create_stair', inputSchema: chat.tools[0].inputSchema }],
+  });
   expect(chat.tools[0].inputSchema).toMatchObject({
     properties: { geometry: {
       required: ['targetId'],
