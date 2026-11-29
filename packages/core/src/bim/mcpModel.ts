@@ -4,7 +4,7 @@ import type { ElementDef } from '../data/elementCatalogue.js';
 import { guid } from '../data/starter.js';
 import { wallRoofProfile } from '../lib/wallRoof.js';
 import { ROOF_DEFAULTS } from '../lib/roofGeometry.js';
-import { STAIR_DEFAULTS, validateStair } from '../lib/stairGeometry.js';
+import { buildStair, stairBaseCount, stairFlightDimensions, STAIR_DEFAULTS, validateStair, type StairGeom } from '../lib/stairGeometry.js';
 import { connectedWallEndpoints, wallGeomWithEndpoint, type WallEnd } from '../lib/wallContinuity.js';
 import { openingOrientation } from '../lib/openingOrientation.js';
 import { furniturePlacement } from '../lib/furniturePlacement.js';
@@ -17,6 +17,24 @@ import { sheetLayout, sheetLayoutIssues } from '../drawing/sheetSvg.js';
 import { parsePixelSpace, planCalibrationFor, type PlanCalibration } from '../lib/planImage.js';
 import { storeyAlignmentOffset, translateStorey } from '../lib/translateStorey.js';
 type IfcEntity = ItemsMap[string];
+
+function checkStair(geom: StairGeom, parentId: string | null, items: ItemsMap, ownerId?: string) {
+  validateStair(geom, parentId, items, ownerId);
+  const model = buildStair(geom, parentId, items);
+  const walls = model.wallConflicts ?? [];
+  return {
+    error: walls.length
+      ? `Stair intersects walls: ${walls.map(wall => wall.name || wall.id).join(', ')}. Adjust the placement or flight dimensions and retry.`
+      : model.parts.length ? undefined : model.warnings[0] ?? 'Invalid stair geometry.',
+    stair_geometry: {
+      flight_lengths_m: geom.form === 'spiral' || !model.parts.length
+        ? [] : stairFlightDimensions(geom, stairBaseCount(geom, model.height)).map(flight => flight.length),
+      warnings: model.warnings,
+      wall_conflicts: walls,
+    },
+  };
+}
+
 export function computeMcpModel(name: string, args: Record<string, unknown>, items: ItemsMap, focusStorey: string, catalogue: ElementDef[], lang: unknown = 'fr'): McpModelResponse {
   if (['create_ifc_element', 'update_ifc_element', 'delete_ifc_element'].includes(name)) return computeGenericIfc(name, args, items, focusStorey);
   const changes: McpModelChange[] = [];
@@ -422,10 +440,12 @@ export function computeMcpModel(name: string, args: Record<string, unknown>, ite
         const raw=args.geometry;
         if(!raw||typeof raw!=='object'||Array.isArray(raw)) return {error:'geometry must be an object'};
         const geom={...STAIR_DEFAULTS,...raw};
-        try {validateStair(geom,parentId,items);} catch(e) {return {error:(e as Error).message};}
+        let check;
+        try { check = checkStair(geom, parentId, items); } catch (error) { return { error: (error as Error).message }; }
+        if (check.error) return check;
         const id='st_'+Math.random().toString(36).slice(2,10),name=nameOr('stair');
         addItem({id,GlobalId:guid(id),type:'Stair',ifcType:'IfcStair',name,Name:name,parentId,geom});
-        return {success:true,id,global_id:guid(id),ifc_type:'IfcStair'};
+        return {success:true,id,global_id:guid(id),ifc_type:'IfcStair',stair_geometry:check.stair_geometry};
       }
       case 'update_element': {
         const found = resolveId(String(args.id));
@@ -433,10 +453,12 @@ export function computeMcpModel(name: string, args: Record<string, unknown>, ite
         if (args.attach_walls !== undefined && found.type !== 'Roof') return { error: 'attach_walls applies only to roofs.' };
         try {
           const patch = buildElementPatch(found, args.properties, args.geometry);
-          if(found.type==='Stair' && patch.geom) validateStair(patch.geom as any,found.parentId,items,found.id);
+          const stairCheck = found.type === 'Stair' && patch.geom
+            ? checkStair(patch.geom as StairGeom, found.parentId, items, found.id) : undefined;
+          if (stairCheck?.error) return stairCheck;
           updateItem(found.id, patch as any);
           const attached = found.type === 'Roof' ? attachWalls({ ...found, ...patch } as IfcEntity) : [];
-          return { success: true, id: found.id, global_id: found.GlobalId, ifc_type: found.ifcType, ...(args.attach_walls === true ? { attached_wall_ids: attached } : {}) };
+          return { success: true, id: found.id, global_id: found.GlobalId, ifc_type: found.ifcType, ...(stairCheck ? { stair_geometry: stairCheck.stair_geometry } : {}), ...(args.attach_walls === true ? { attached_wall_ids: attached } : {}) };
         } catch (error) {
           return { error: error instanceof Error ? error.message : String(error) };
         }

@@ -8,6 +8,7 @@ import { buildSection, sectionIntervals } from '@skaitch/core/lib/sectionGeometr
 import { exportIFC } from '@skaitch/core/bim/exportIFC';
 import { patchIFC } from '@skaitch/core/bim/patchIFC';
 import { buildElementPatch } from '@skaitch/core/lib/mcpElementUpdate';
+import { computeMcpModel } from '@skaitch/core/bim/mcpModel';
 import type { ItemsMap } from '@skaitch/core/types/ifc';
 const items:ItemsMap={
  p:{id:'p',GlobalId:'P000000000000000000001',type:'Project',ifcType:'IfcProject',name:'P',Name:'P',parentId:null} as any,
@@ -18,6 +19,40 @@ const items:ItemsMap={
 };
 const g={...STAIR_DEFAULTS,targetId:'t',railLeft:false,railRight:false};
 const stair={id:'st_new',GlobalId:'A000000000000000000001',type:'Stair',ifcType:'IfcStair',name:'Escalier',Name:'Escalier',parentId:'s',geom:g} as const;
+
+it('rejects stair writes when the generated steps enter a wall and reports the actual flight lengths', () => {
+  const geometry = {
+    ...g, x: 5.25, y: 3.4, rotation: Math.PI / 2, width: .9, going: .24,
+    form: 'quarter' as const, turn: -1, landing: false, turnRadius: .3, flightLengths: [.64, 2.61],
+  };
+  const wall = {
+    id: 'north', type: 'Wall', name: 'Mur Nord', parentId: 's',
+    geom: { x1: 1, y1: 5.3934, x2: 16, y2: 5.3934, thickness: .31, height: 2.8 },
+  } as ItemsMap[string];
+  const scene = { ...items, north: wall, [stair.id]: stair };
+  for (const [tool, args] of [
+    ['create_stair', { geometry }],
+    ['update_element', { id: stair.id, geometry }],
+  ] as const) {
+    expect(computeMcpModel(tool, args, scene, 's', [])).toMatchObject({
+      changes: [],
+      result: {
+        error: expect.stringContaining('Mur Nord'),
+        stair_geometry: { wall_conflicts: [{ id: 'north', name: 'Mur Nord' }] },
+      },
+    });
+  }
+  if (wall.type !== 'Wall') throw new Error('Expected a wall');
+  for (const geom of [{ ...wall.geom, y1: 5.475, y2: 5.475 }, { ...wall.geom, height: .5 }]) {
+    const clear = computeMcpModel('create_stair', { geometry }, { ...scene, north: { ...wall, geom } }, 's', []);
+    expect(clear.changes).toHaveLength(1);
+    expect(clear.result).toMatchObject({
+      success: true,
+      stair_geometry: { flight_lengths_m: [.72, 11 * .24], wall_conflicts: [] },
+    });
+  }
+});
+
 it('preserves an existing IFC stair without duplicating it and rejects unsupported edits', async () => {
   const original = exportIFC({...items, [stair.id]: stair} as ItemsMap);
   const id = original.match(/#(\d+)\s*=\s*IFCSTAIR\(/)?.[1];

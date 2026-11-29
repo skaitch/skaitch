@@ -154,17 +154,20 @@ export function buildStair(g: StairGeom, parentId: string | null, items: ItemsMa
     }
   }
   const steps=parts.filter(p=>p.kind!=='rail');
-  if(Object.values(items).some(it=>{
+  const wallConflicts = Object.values(items).filter(it=>{
     if(it.type!=='Wall'||it.parentId!==parentId) return false;
-    const w=it.geom,dx=w.x2-w.x1,dy=w.y2-w.y1,l=Math.hypot(dx,dy)||1,nx=-dy/l*w.thickness/2,ny=dx/l*w.thickness/2;
+    const w=it.geom,dx=w.x2-w.x1,dy=w.y2-w.y1,l=Math.hypot(dx,dy);
+    if (!(l > 0 && w.thickness > 0 && w.height > 0)) return false;
+    const nx=-dy/l*w.thickness/2,ny=dx/l*w.thickness/2;
     const polygon:[number,number][]=[[w.x1+nx,w.y1+ny],[w.x2+nx,w.y2+ny],[w.x2-nx,w.y2-ny],[w.x1-nx,w.y1-ny]];
-    return steps.some(p=>p.z-p.thickness<w.height && polygonsOverlap(p.polygon,polygon));
-  })) warnings.push('L’escalier rencontre un mur : dimensions conservées, implantation à ajuster.');
+    return steps.some(p=>p.z-p.thickness<w.height-1e-6 && polygonsOverlap(p.polygon,polygon));
+  }).map(wall => ({ id: wall.id, name: wall.name }));
+  if(wallConflicts.length) warnings.push('L’escalier rencontre un mur : dimensions conservées, implantation à ajuster.');
   if(g.opening) {
     try {validateOpening(g.opening,g.targetId,items);} catch(e) {warnings.push((e as Error).message);}
     if(steps.some(p=>height-p.z<2 && !p.polygon.every(v=>pointInPolygon(v,openingPolygon(g.opening!))))) warnings.push('Trémie ou échappée à vérifier après modification de l’escalier.');
   }
-  return { parts, warnings, height, count, rise };
+  return { parts, warnings, height, count, rise, wallConflicts };
 }
 
 export interface StairOpening { slabId: string; x: number; y: number; width: number; depth: number; }
@@ -239,7 +242,15 @@ function boundariesCross(a:[number,number][],b:[number,number][]) {
   return a.some((p,i)=>b.some((q,j)=>{const r=a[(i+1)%a.length],s=b[(j+1)%b.length];return cross(p,r,q)*cross(p,r,s)<-1e-10 && cross(q,s,p)*cross(q,s,r)<-1e-10;}));
 }
 function polygonsOverlap(a:[number,number][],b:[number,number][]) {
-  return boundariesCross(a,b)||a.some(p=>pointInPolygon(p,b))||b.some(p=>pointInPolygon(p,a));
+  // The treads, landings and wall strips are convex. Contact alone is allowed.
+  return [a, b].every(polygon => polygon.every(([x, y], i) => {
+    const [nextX, nextY] = polygon[(i + 1) % polygon.length];
+    const dx = nextX - x, dy = nextY - y, length = Math.hypot(dx, dy);
+    if (length < 1e-9) return true;
+    const project = ([px, py]: [number, number]) => ((px - x) * dy - (py - y) * dx) / length;
+    const first = a.map(project), second = b.map(project);
+    return Math.min(Math.max(...first), Math.max(...second)) - Math.max(Math.min(...first), Math.min(...second)) > 1e-6;
+  }));
 }
 
 /** Straight-flight endpoints come from the same polygons used for rendering and export. */
