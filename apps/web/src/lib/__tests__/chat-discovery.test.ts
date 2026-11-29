@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { CHAT_SKILLS, CHAT_TOOL_HINTS, getToolSchema, searchChatTools } from '@skaitch/core/ai/tools';
+import { mcpDiscovery } from '@skaitch/core/mcp-automation';
 import { finishConversation } from '../../../server/ai/conversation';
 import { executeTool } from '../../components/modals/ChatPanel';
 
@@ -34,4 +35,18 @@ it('discovers alignment and routes it to the shared model executor from chat', a
   }, [], 0);
   await executeTool(tool.name, tool.input as Record<string, unknown>, execute, {}, 'upper', vi.fn(), vi.fn(), vi.fn());
   expect(execute).toHaveBeenCalledExactlyOnceWith('align_storey', args);
+});
+
+it('advertises the optional landing length and slab opening in both stair tool catalogues', () => {
+  const chat = searchChatTools('create_stair');
+  expect(mcpDiscovery('search_tools', { query: 'create_stair' }).tools).toMatchObject([{ name: 'create_stair', inputSchema: chat.tools[0].inputSchema }]);
+  expect(chat.tools[0].inputSchema).toMatchObject({
+    properties: { geometry: {
+      required: ['targetId'],
+      properties: {
+        landingLength: { type: 'number' },
+        opening: { type: 'object', required: ['slabId', 'x', 'y', 'width', 'depth'] },
+      },
+    } },
+  });
 });

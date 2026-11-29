@@ -366,7 +366,62 @@ export const TOOLS = [
   {
     name: 'create_stair',
     description: 'Create a parametric staircase between two storeys. Forms: straight, quarter, doubleQuarter (three flights), half (two opposite flights), spiral. geometry accepts x,y,rotation (radians),width,going,form,targetId,count (omit for automatic),turn (1 or -1),landing (false for winders),landingLength (at least width),flightLengths (one length per straight flight; preserves existing flights; startWinders:true moves the first turn to the departure, preserving straight flight lengths),landings (one {length,width} per landing),turnRadius (inner radius for winders),radius (spiral inner radius; outer diameter = 2*(radius+width)),railLeft,railRight,railHeight,railStyle (bars or solid),opening ({slabId,x,y,width,depth}, only after user validation). Dimensions in metres. Edit with update_element.',
-    inputSchema: {type:'object',properties:{storey_id:{type:'string'},name:{type:'string'},geometry:{type:'object',properties:{targetId:{type:'string'},form:{type:'string',enum:['straight','quarter','doubleQuarter','half','spiral']},x:{type:'number'},y:{type:'number'},width:{type:'number',exclusiveMinimum:0},going:{type:'number',exclusiveMinimum:0},rotation:{type:'number'},count:{type:'integer',minimum:2,maximum:300},turn:{type:'number',enum:[1,-1]},landing:{type:'boolean'},radius:{type:'number',minimum:0},startWinders:{type:'boolean'},turnRadius:{type:'number',minimum:0},flightLengths:{type:'array',maxItems:3,items:{type:'number',minimum:0}},landings:{type:'array',maxItems:2,items:{type:'object',properties:{length:{type:'number',exclusiveMinimum:0},width:{type:'number',exclusiveMinimum:0}},required:['length','width']}},railLeft:{type:'boolean'},railRight:{type:'boolean'},railHeight:{type:'number',exclusiveMinimum:0},railStyle:{type:'string',enum:['bars','solid']}},required:['targetId']}},required:['geometry']},
+    inputSchema: {
+      type: 'object',
+      properties: {
+        storey_id: { type: 'string' },
+        name: { type: 'string' },
+        geometry: {
+          type: 'object',
+          properties: {
+            targetId: { type: 'string' },
+            form: { type: 'string', enum: ['straight', 'quarter', 'doubleQuarter', 'half', 'spiral'] },
+            x: { type: 'number' },
+            y: { type: 'number' },
+            width: { type: 'number', exclusiveMinimum: 0 },
+            going: { type: 'number', exclusiveMinimum: 0 },
+            rotation: { type: 'number' },
+            count: { type: 'integer', minimum: 2, maximum: 300 },
+            turn: { type: 'number', enum: [1, -1] },
+            landing: { type: 'boolean' },
+            landingLength: { type: 'number', exclusiveMinimum: 0, description: 'Default landing length in metres, at least the stair width.' },
+            radius: { type: 'number', minimum: 0 },
+            startWinders: { type: 'boolean' },
+            turnRadius: { type: 'number', minimum: 0 },
+            flightLengths: { type: 'array', maxItems: 3, items: { type: 'number', minimum: 0 } },
+            landings: {
+              type: 'array', maxItems: 2,
+              items: {
+                type: 'object',
+                properties: {
+                  length: { type: 'number', exclusiveMinimum: 0 },
+                  width: { type: 'number', exclusiveMinimum: 0 },
+                },
+                required: ['length', 'width'],
+              },
+            },
+            railLeft: { type: 'boolean' },
+            railRight: { type: 'boolean' },
+            railHeight: { type: 'number', exclusiveMinimum: 0 },
+            railStyle: { type: 'string', enum: ['bars', 'solid'] },
+            opening: {
+              type: 'object',
+              description: 'Opening in a slab on the target storey, in metres. Include only after user approval.',
+              properties: {
+                slabId: { type: 'string' },
+                x: { type: 'number' },
+                y: { type: 'number' },
+                width: { type: 'number', exclusiveMinimum: 0 },
+                depth: { type: 'number', exclusiveMinimum: 0 },
+              },
+              required: ['slabId', 'x', 'y', 'width', 'depth'],
+            },
+          },
+          required: ['targetId'],
+        },
+      },
+      required: ['geometry'],
+    },
   },
   {
     name: 'update_element',
