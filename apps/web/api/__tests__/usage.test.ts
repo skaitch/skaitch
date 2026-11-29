@@ -10,6 +10,10 @@ const db = vi.hoisted(() => {
     state,
     batch: () => ({ set: (ref: any, data: any) => state.sets.push({ path: ref.path, data }), delete: (ref: any) => { for (const rows of Object.values(state.docs)) { const i = rows.indexOf(ref.row); if (i >= 0) rows.splice(i, 1); } }, commit }),
     doc: (path: string) => ({ path, set: async (data: any) => { state.sets.push({ path, data }); await commit(); } }),
+    getAll: async (...refs: { path: string }[]) => refs.reverse().map(({ path }) => {
+      const [collection, id] = path.split('/');
+      return { id, data: () => state.docs[collection]?.find(d => `${d.day}_${d.uid}` === id) };
+    }),
     collectionGroup: (name: string) => {
       const rows = () => (state.docs[name] || []);
       return {
@@ -31,6 +35,11 @@ const db = vi.hoisted(() => {
       return query;
     },
     auth: {
+      getUserByEmail: async (email: string) => {
+        const user = state.users.find(u => u.email === email);
+        if (!user) throw Object.assign(new Error('User not found'), { code: 'auth/user-not-found' });
+        return user;
+      },
       listUsers: async (max: number, token?: string) => {
         const start = token ? Number(token) : 0;
         const users = state.users.slice(start, start + max);
@@ -168,6 +177,34 @@ it('returns an empty period without error', async () => {
   expect(data.topAccounts.byCalls).toEqual([]);
   expect(data.accounts).toMatchObject({ total: 0, active7: 0, active30: 0 });
   expect(data.storage).toEqual({ projects: 0, modelBytes: 0, unsizedProjects: 0 });
+});
+
+it('returns only the selected account and dates to administrators', async () => {
+  vi.setSystemTime(new Date('2026-11-16T12:00:00Z'));
+  db.state.users = [{ uid: 'a', email: 'a+tag@test.fr' }, { uid: 'b', email: 'b@test.fr' }];
+  db.state.docs.usage_accounts = [
+    { day: '2026-11-15', uid: 'a', calls: 2, totalMs: 1000 },
+    { day: '2026-11-16', uid: 'a', calls: 3, totalMs: 5000, operations: { 'ai:chat': 3 }, outcomes: { failed: 1 } },
+    { day: '2026-11-16', uid: 'b', calls: 20 },
+    { day: '2026-11-09', uid: 'a', calls: 50 },
+  ];
+  const url = '/api/usage?days=7&email=a%2Btag%40test.fr';
+  session.uid = 'b';
+  expect((await get(url)).status).toBe(404);
+  session.uid = 'admin';
+  const { status, data } = await get(url);
+  expect(status).toBe(200);
+  expect(data).toMatchObject({
+    email: 'a+tag@test.fr', period: { from: '2026-11-10', to: '2026-11-16' },
+    totals: { calls: 5, totalMs: 6000, errorRate: 0.2 },
+  });
+  expect(data.operationsPerDay).toHaveLength(7);
+  expect(data.operationsPerDay.slice(-2)).toEqual([
+    { day: '2026-11-15', calls: 2, operations: {} },
+    { day: '2026-11-16', calls: 3, operations: { 'ai:chat': 3 } },
+  ]);
+  expect(await get('/api/usage?days=7&email=unknown%40test.fr')).toEqual({ status: 200, data: null });
+  expect((await get('/api/usage?days=7&email=')).status).toBe(400);
 });
 
 it('aggregates the blocks over 7, 30 and 90 days', async () => {

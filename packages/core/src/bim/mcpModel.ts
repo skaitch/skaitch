@@ -15,6 +15,7 @@ import type { McpModelChange, McpModelResponse } from '../types/bim.js';
 import { PAPER_FORMATS, addSheetViewport, createSheet, isSheet, listSheets, sheetPaperSize, validateSheet, type Orientation, type PaperFormat, type SheetScale } from '../drawing/sheet.js';
 import { sheetLayout, sheetLayoutIssues } from '../drawing/sheetSvg.js';
 import { parsePixelSpace, planCalibrationFor, type PlanCalibration } from '../lib/planImage.js';
+import { storeyAlignmentOffset, translateStorey } from '../lib/translateStorey.js';
 type IfcEntity = ItemsMap[string];
 export function computeMcpModel(name: string, args: Record<string, unknown>, items: ItemsMap, focusStorey: string, catalogue: ElementDef[], lang: unknown = 'fr'): McpModelResponse {
   if (['create_ifc_element', 'update_ifc_element', 'delete_ifc_element'].includes(name)) return computeGenericIfc(name, args, items, focusStorey);
@@ -170,6 +171,24 @@ export function computeMcpModel(name: string, args: Record<string, unknown>, ite
     };
 
     switch (name) {
+      case 'align_storey': {
+        const { storey_id: id, reference_storey_id: reference, anchor = 'corner' } = args;
+        if (typeof id !== 'string' || items[id]?.type !== 'Storey') return { error: 'Storey not found.' };
+        if (typeof reference !== 'string' || items[reference]?.type !== 'Storey') return { error: 'Reference storey not found.' };
+        if (id === reference) return { error: 'Choose a different reference storey.' };
+        if (anchor !== 'corner' && anchor !== 'center') return { error: 'anchor must be corner or center.' };
+        try {
+          const [dx, dy] = storeyAlignmentOffset(items, id, reference, anchor);
+          const moved = translateStorey(items, id, dx, dy);
+          for (const movedId of moved.movedIds) {
+            const item = moved.items[movedId];
+            if ('geom' in item) updateItem(movedId, { geom: item.geom } as Partial<IfcEntity>);
+          }
+          return { success: true, storey_id: id, reference_storey_id: reference, offset_m: [dx, dy], moved_count: moved.movedIds.length, warnings: moved.warnings };
+        } catch (error) {
+          return { error: (error as Error).message };
+        }
+      }
       case 'create_storey':
       case 'update_storey':
       case 'delete_storey': {

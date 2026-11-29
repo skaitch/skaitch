@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { translateStorey } from '@skaitch/ui/lib/translateStorey';
+import { translateStorey } from '@skaitch/core/lib/translateStorey';
 import { proposeOpening, STAIR_DEFAULTS, validateStairOpenings } from '@skaitch/core/lib/stairGeometry';
 import { exportIFC } from '@skaitch/core/bim/exportIFC';
+import { computeMcpModel } from '@skaitch/core/bim/mcpModel';
+import { mcpDiscovery, unwrapMcpTool } from '@skaitch/core/mcp-automation';
 import type { ItemsMap } from '@skaitch/core/types/ifc';
 
 const base: ItemsMap = {
@@ -84,7 +86,7 @@ describe('IFC edit flags', () => {
 
 describe('storeyAlignmentOffset', () => {
   it('lines up the lower-left wall corner (or centre) with the storey below', async () => {
-    const { storeyAlignmentOffset, defaultAlignmentReference } = await import('@skaitch/ui/lib/translateStorey');
+    const { storeyAlignmentOffset, defaultAlignmentReference } = await import('@skaitch/core/lib/translateStorey');
     const wall = (id: string, parentId: string, x1: number, y1: number, x2: number, y2: number) =>
       ({ id, GlobalId: id, type: 'Wall', ifcType: 'IfcWall', name: id, Name: id, parentId, geom: { x1, y1, x2, y2, thickness: .3, height: 3 } } as any);
     const model: ItemsMap = {
@@ -101,4 +103,24 @@ describe('storeyAlignmentOffset', () => {
     const moved = translateStorey(model, 't', 0.02, 0.22).items;
     expect(storeyAlignmentOffset(moved, 't', 's')).toEqual([0, 0]);
   });
+});
+
+it('discovers and invokes the storey alignment through MCP as one model change', () => {
+  expect(mcpDiscovery('search_tools', { query: 'align_storey' })).toMatchObject({
+    tools: [{ name: 'align_storey', inputSchema: { required: ['storey_id', 'reference_storey_id'] } }],
+  });
+  const tool = unwrapMcpTool('call_tool', { name: 'align_storey', arguments_json: '{"storey_id":"s","reference_storey_id":"t"}' });
+  const model = withStair();
+  const { changes, result } = computeMcpModel(tool.name, tool.args, model, 's', []);
+  expect(result).toMatchObject({ success: true, offset_m: [-5, -5], warnings: [expect.stringContaining('trémie')] });
+  expect(changes).toContainEqual(expect.objectContaining({
+    id: 's', patch: { geom: expect.objectContaining({ elevation: 0, plan: expect.objectContaining({ x: -4, y: -3 }) }) },
+  }));
+  expect(changes).not.toContainEqual(expect.objectContaining({ id: 't' }));
+  const aligned = { ...model };
+  for (const change of changes) {
+    if (change.kind === 'update') aligned[change.id] = { ...aligned[change.id], ...change.patch } as ItemsMap[string];
+  }
+  expect(computeMcpModel(tool.name, tool.args, aligned, 's', [])).toMatchObject({ changes: [], result: { offset_m: [0, 0] } });
+  expect(computeMcpModel(tool.name, { ...tool.args, reference_storey_id: 's' }, model, 's', [])).toMatchObject({ changes: [], result: { error: expect.any(String) } });
 });

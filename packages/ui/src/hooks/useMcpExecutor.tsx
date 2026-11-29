@@ -150,10 +150,10 @@ export function useMcpExecutor(handlers: McpExecutorHandlers) {
 
     const needsConfirm = (forceConfirm || alwaysValidate) &&
       !bypassRef.current &&
-      ['create_ifc_element', 'update_ifc_element', 'delete_ifc_element', 'generate_visualization', 'create_storey', 'update_storey', 'delete_storey', 'create_section', 'create_roof', 'create_stair', 'create_slab', 'create_wall', 'connect_walls', 'create_space', 'create_door', 'create_window', 'create_dimension', 'delete_element', 'update_wall', 'create_marker', 'create_technical', 'update_technical', 'create_column', 'update_column', 'create_chimney', 'update_chimney', 'update_opening', 'create_furniture', 'update_furniture', 'update_element', 'create_sheet', 'add_sheet_view', 'update_sheet_view'].includes(name);
+      ['create_ifc_element', 'update_ifc_element', 'delete_ifc_element', 'generate_visualization', 'create_storey', 'update_storey', 'align_storey', 'delete_storey', 'create_section', 'create_roof', 'create_stair', 'create_slab', 'create_wall', 'connect_walls', 'create_space', 'create_door', 'create_window', 'create_dimension', 'delete_element', 'update_wall', 'create_marker', 'create_technical', 'update_technical', 'create_column', 'update_column', 'create_chimney', 'update_chimney', 'update_opening', 'create_furniture', 'update_furniture', 'update_element', 'create_sheet', 'add_sheet_view', 'update_sheet_view'].includes(name);
 
     if (needsConfirm) {
-      if (name === 'delete_element' || name === 'delete_ifc_element' || name === 'delete_storey' || name === 'generate_visualization') {
+      if (name === 'delete_element' || name === 'delete_ifc_element' || name === 'delete_storey' || name === 'generate_visualization' || name === 'align_storey') {
         const ids = (name === 'generate_visualization' ? [] : args.ids as string[] ?? [(args.element_id ?? args.storey_id ?? args.id) as string]).map((qid) => resolveId(qid)?.id).filter(Boolean) as string[];
         if (ids.length && hRef.current.setSelection) {
           hRef.current.setSelection(ids);
@@ -171,6 +171,7 @@ export function useMcpExecutor(handlers: McpExecutorHandlers) {
             expiresAt, uid: commandUid, projectId: commandProject,
             resolve: async () => {
               if (!sameContext()) { newConfirm.reject('La session ou le projet a changé.'); return; }
+              if (name === 'align_storey' && hRef.current.items !== items) { newConfirm.reject('Le modèle a changé. Relancez l’alignement.'); return; }
               if (Date.now() >= expiresAt) { newConfirm.reject('La demande MCP a expiré.'); return; }
               if (approvalOnly) { resolve({ approved: true }); return; }
               bypassRef.current = true;
@@ -184,7 +185,7 @@ export function useMcpExecutor(handlers: McpExecutorHandlers) {
               }
             },
             reject: (reason?: string) => {
-              reject(new Error(reason || 'Suppression annulée par l\'utilisateur.'));
+              reject(new Error(reason || (name === 'align_storey' ? 'Alignement annulé.' : 'Suppression annulée par l\'utilisateur.')));
             }
           };
           setPendingQueue(prev => [...prev, newConfirm]);
@@ -286,6 +287,16 @@ export function useMcpExecutor(handlers: McpExecutorHandlers) {
       if (hRef.current.items !== items || !sameContext()) {
         throw new Error('Le projet a changé pendant le calcul MCP. Relancez la commande.');
       }
+      if (name === 'align_storey' && response.changes.length) {
+        if (!snapshot.replaceItems) throw new Error('Alignement indisponible dans cet éditeur.');
+        const next = { ...items };
+        for (const change of response.changes) {
+          if (change.kind !== 'update') throw new Error('Modification inattendue pendant l’alignement.');
+          next[change.id] = { ...next[change.id], ...change.patch } as IfcEntity;
+        }
+        snapshot.replaceItems(next);
+        return response.result;
+      }
       for (const change of response.changes) {
         if (change.kind === 'add') addItem(change.item);
         else if (change.kind === 'update') updateItem(change.id, change.patch);
@@ -382,6 +393,11 @@ export function useMcpExecutor(handlers: McpExecutorHandlers) {
       const summary = args.batchSummary as { added: number; updated: number } | undefined;
       if (summary) objectName = isFr ? `${summary.added} ajouts, ${summary.updated} mises à jour` : `${summary.added} additions, ${summary.updated} updates`;
       details = JSON.stringify(args.operations, null, 2);
+    } else if (name === 'align_storey') {
+      actionDesc = isFr ? 'Réaligner un étage' : 'Align a storey';
+      objectName = items[String(args.storey_id)]?.name ?? String(args.storey_id);
+      const reference = items[String(args.reference_storey_id)]?.name ?? String(args.reference_storey_id);
+      details = isFr ? `Étage de référence : ${reference}` : `Reference storey: ${reference}`;
     } else if (name === 'generate_visualization') {
       actionDesc = isFr ? 'Générer un rendu' : 'Generate a visualization';
       objectName = String(args.fournisseur || hRef.current.ai?.visualizerProvider || 'pollinations');

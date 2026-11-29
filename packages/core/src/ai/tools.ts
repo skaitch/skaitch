@@ -12,7 +12,7 @@ export const CHAT_SKILLS = {
   },
   edit_model: {
     description: 'Create, update or delete BIM elements.',
-    instructions: 'Identify the target storey and element IDs before editing. Discover the exact tool schema with search_tools and invoke it with call_tool. Use the calibrated plan and existing geometry for placements. Respect validation decisions and use the actual returned geometry or IDs for dependent edits.',
+    instructions: 'Identify the target storey and element IDs before editing. Discover the exact tool schema with search_tools and invoke it with call_tool. Use align_storey to align one storey horizontally onto another and report any stair opening warnings. Use the calibrated plan and existing geometry for other placements. Respect validation decisions and use the actual returned geometry or IDs for dependent edits.',
   },
 } as const;
 

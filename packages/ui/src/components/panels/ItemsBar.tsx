@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { makeT } from '@skaitch/core/data/i18n';
 import type { ItemsMap, TweakValues } from '@skaitch/core/types/ifc';
-import { storeyDescendants } from '../../lib/translateStorey';
+import { storeyDescendants } from '@skaitch/core/lib/translateStorey';
 
 interface Props {
   items: ItemsMap;

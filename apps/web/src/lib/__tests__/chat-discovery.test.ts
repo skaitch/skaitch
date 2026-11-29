@@ -23,3 +23,15 @@ it('loads a skill and keeps discovered mutations on the existing validation path
   await run(tool.name, tool.input as Record<string, unknown>);
   expect(execute).toHaveBeenCalledExactlyOnceWith('delete_element', { id: 'wall' });
 });
+
+it('discovers alignment and routes it to the shared model executor from chat', async () => {
+  expect(searchChatTools('align_storey').tools).toEqual([expect.objectContaining({ name: 'align_storey' })]);
+  const execute = vi.fn();
+  const args = { storey_id: 'upper', reference_storey_id: 'ground', anchor: 'center' };
+  const { toolUses: [tool] } = finishConversation({
+    text: '',
+    toolUses: [{ id: 'call', name: 'call_tool', input: { name: 'align_storey', arguments_json: JSON.stringify(args) } }],
+  }, [], 0);
+  await executeTool(tool.name, tool.input as Record<string, unknown>, execute, {}, 'upper', vi.fn(), vi.fn(), vi.fn());
+  expect(execute).toHaveBeenCalledExactlyOnceWith('align_storey', args);
+});

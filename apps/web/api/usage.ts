@@ -33,6 +33,27 @@ const summarize = (t: Totals) => ({
   p95Ms: percentile(t.durations, 0.95),
 });
 
+async function readUserStatistics(email: string, days: number, today = utcDay()) {
+  let user;
+  try { user = await getAdminAuth().getUserByEmail(email); }
+  catch (error) {
+    if ((error as { code?: string }).code === 'auth/user-not-found') return null;
+    throw error;
+  }
+  const from = dayBefore(today, days - 1);
+  const dates = Array.from({ length: days }, (_, i) => dayBefore(today, days - 1 - i));
+  const db = getAdminDb();
+  const snapshots = await db.getAll(...dates.map(day => db.doc(`${ACCOUNTS_COLLECTION}/${day}_${user.uid}`)));
+  const totals = empty();
+  const documents = new Map(snapshots.map(snapshot => [snapshot.id, snapshot.data()]));
+  const operationsPerDay = dates.map(day => {
+    const doc = documents.get(`${day}_${user.uid}`);
+    if (doc) add(totals, doc);
+    return { day, calls: doc?.calls ?? 0, operations: doc?.operations ?? {} };
+  });
+  return { email: user.email ?? email, period: { days, from, to: today }, totals: summarize(totals), operationsPerDay };
+}
+
 async function countAccounts(): Promise<number> {
   const auth = getAdminAuth();
   let total = 0, pageToken: string | undefined;
@@ -116,6 +137,7 @@ export async function readStatistics(days: number, today = utcDay()) {
 
 /**
  * GET /api/usage?days=7|30|90 — read-only statistics for administrators.
+ * Add email to look up one account's daily counters.
  * GET /api/usage?check=1 — answers 200 only to administrators (used to show the menu entry).
  * Everyone else, with or without a valid token, gets "not found". This function is not counted.
  */
@@ -144,6 +166,12 @@ export default async function handler(req: any, res: any) {
   const days = Number(params.get('days') ?? 30);
   if (!(PERIODS as readonly number[]).includes(days)) return send(400, { error: 'Période invalide : 7, 30 ou 90 jours.' });
   try {
+    if (params.has('email')) {
+      const email = params.get('email')!.trim();
+      if (email.length > 254 || !/^[^\s@]+@[^\s@]+$/.test(email)) return send(400, { error: 'Adresse e-mail invalide.' });
+      const stats = await readUserStatistics(email, days);
+      return stats ? send(200, stats) : send(200, null);
+    }
     const [stats] = await Promise.all([readStatistics(days), purgeAccountTotals().catch(error => console.warn('[usage purge]', error))]);
     send(200, stats);
   }

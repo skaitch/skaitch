@@ -22,7 +22,7 @@ import { photosForElement, reconstructStorey, surveyReliability } from '@skaitch
 import { RELIABILITY_COLORS, reliabilityLabel } from '@skaitch/core/survey/reliability';
 import SurveyPhotoViewer from './SurveyPhotoViewer';
 import { applyAssociation, proposeAssociation } from '@skaitch/core/survey/association';
-import { translateStorey, storeyAlignmentOffset, defaultAlignmentReference, type AlignmentAnchor } from '../../lib/translateStorey';
+import { translateStorey, storeyAlignmentOffset, defaultAlignmentReference, type AlignmentAnchor } from '@skaitch/core/lib/translateStorey';
 import { markGeomEdit } from '@skaitch/core/lib/geomEdit';
 import { chimneyGeom, chimneyHeightThroughRoof, columnGeom, type StructuralInput } from '@skaitch/core/lib/structuralElements';
 

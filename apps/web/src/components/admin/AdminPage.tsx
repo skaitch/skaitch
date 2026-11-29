@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import * as Tabs from '@radix-ui/react-tabs';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { auth } from '../../lib/firebase';
-import { fetchUsageStatistics, NotFoundError, type OperationStats, type Period, type TopAccount, type UsageStatistics } from '../../lib/adminClient';
+import { fetchUsageStatistics, fetchUserUsageStatistics, NotFoundError, type OperationStats, type Period, type TopAccount, type UsageStatistics, type UserUsageStatistics } from '../../lib/adminClient';
 
 const PERIODS: Period[] = [7, 30, 90];
 const number = (n: number) => n.toLocaleString('fr-FR');
@@ -72,27 +73,75 @@ export function StatisticsView({ stats }: { stats: UsageStatistics }) {
   );
 }
 
+export function UserStatisticsView({ stats }: { stats: UserUsageStatistics }) {
+  const { totals } = stats;
+  const names = [...new Set(stats.operationsPerDay.flatMap(day => Object.keys(day.operations)))].sort();
+  const recordedCalls = stats.operationsPerDay.reduce((sum, day) =>
+    sum + Object.values(day.operations).reduce((daily, count) => daily + count, 0), 0);
+  const rows = [...stats.operationsPerDay].reverse().map(day =>
+    [day.day, ...names.map(name => number(day.operations[name] ?? 0)), number(day.calls)]);
+  return (
+    <>
+      <Block title={stats.email}>
+        <p>Du {stats.period.from} au {stats.period.to} (UTC)</p>
+        <dl className="admin-figures">
+          <div><dt>Appels</dt><dd>{number(totals.calls)}</dd></div>
+          <div><dt>Durée cumulée</dt><dd>{duration(totals.totalMs)}</dd></div>
+          <div><dt>Taux d’erreur</dt><dd>{percent(totals.errorRate)}</dd></div>
+          <div><dt>Refus</dt><dd>{number(totals.outcomes.refused)}</dd></div>
+          <div><dt>Délais dépassés</dt><dd>{number(totals.outcomes.timeout)}</dd></div>
+        </dl>
+      </Block>
+      <Block title="Opérations par jour">
+        <Table head={['Jour (UTC)', ...names, 'Total']} rows={totals.calls ? rows : []}
+          empty="Aucune opération sur la période." />
+        {recordedCalls < totals.calls && <p className="admin-note">Certains appels anciens figurent uniquement dans le total.</p>}
+      </Block>
+    </>
+  );
+}
+
 /** /admin: read-only usage statistics. Anyone the server does not confirm as administrator sees "not found". */
 export default function AdminPage() {
   const [user, setUser] = useState<User | null | undefined>(undefined);
   const [days, setDays] = useState<Period>(30);
-  const [stats, setStats] = useState<UsageStatistics | null>(null);
-  const [state, setState] = useState<'loading' | 'ready' | 'notfound' | 'error'>('loading');
-  const [error, setError] = useState('');
+  const [tab, setTab] = useState('global');
+  const [email, setEmail] = useState('');
+  const [refresh, setRefresh] = useState(0);
+  const request = useMemo(() => ({ user, tab, days, email, refresh }), [user, tab, days, email, refresh]);
+  const [response, setResponse] = useState<{
+    request: typeof request;
+    stats?: UsageStatistics | UserUsageStatistics | null;
+    error?: Error;
+  }>();
+  const current = response?.request === request ? response : undefined;
 
-  useEffect(() => onAuthStateChanged(auth, setUser), []);
-  const load = useCallback(async () => {
-    if (!user) return;
-    setState(current => current === 'ready' ? 'ready' : 'loading');
-    try { setStats(await fetchUsageStatistics(user, days)); setState('ready'); setError(''); }
-    catch (e) {
-      if (e instanceof NotFoundError) setState('notfound');
-      else { setError((e as Error).message); setState('error'); }
-    }
-  }, [user, days]);
-  useEffect(() => { if (user === null) setState('notfound'); else void load(); }, [user, load]);
+  useEffect(() => onAuthStateChanged(auth, next => {
+    setUser(next);
+    setEmail('');
+    setTab('global');
+  }), []);
+  useEffect(() => {
+    if (!request.user || (request.tab === 'user' && !request.email)) return;
+    let active = true;
+    const pending = request.tab === 'user'
+      ? fetchUserUsageStatistics(request.user, request.days, request.email)
+      : fetchUsageStatistics(request.user, request.days);
+    pending.then(
+      stats => { if (active) setResponse({ request, stats }); },
+      error => { if (active) setResponse({ request, error }); },
+    );
+    return () => { active = false; };
+  }, [request]);
 
-  if (state === 'notfound') return <main className="admin-page"><h1>Introuvable</h1><p><a href="/">Retour à skAItch</a></p></main>;
+  if (user === null || current?.error instanceof NotFoundError) {
+    return <main className="admin-page"><h1>Introuvable</h1><p><a href="/">Retour à skAItch</a></p></main>;
+  }
+  const stats = current?.stats;
+  const status = current?.error ? <p role="alert">{current.error.message}</p>
+    : !current ? <p role="status">Chargement…</p>
+    : stats === null ? <p role="status">Aucun compte trouvé pour cette adresse.</p> : null;
+
   return (
     <main className="admin-page">
       <header className="admin-header">
@@ -101,13 +150,36 @@ export default function AdminPage() {
           <div role="group" aria-label="Période" className="admin-periods">
             {PERIODS.map(p => <button key={p} className="btn" aria-pressed={days === p} onClick={() => setDays(p)}>{p} jours</button>)}
           </div>
-          <button className="btn" onClick={() => void load()}>Actualiser</button>
+          <button className="btn" disabled={!user || (tab === 'user' && !email)} onClick={() => setRefresh(n => n + 1)}>Actualiser</button>
           <a className="btn" href="/">Retour</a>
         </div>
       </header>
-      {state === 'loading' && !stats && <p>Chargement…</p>}
-      {state === 'error' && <p role="alert">{error}</p>}
-      {stats && <StatisticsView stats={stats} />}
+      <Tabs.Root value={tab} onValueChange={setTab}>
+        <Tabs.List aria-label="Statistiques" className="admin-actions admin-tabs">
+          <Tabs.Trigger className="btn" value="global">Vue d’ensemble</Tabs.Trigger>
+          <Tabs.Trigger className="btn" value="user" disabled={!user}>Utilisateur</Tabs.Trigger>
+        </Tabs.List>
+        <Tabs.Content value="global">
+          {status}
+          {stats && !('email' in stats) && <StatisticsView stats={stats} />}
+        </Tabs.Content>
+        <Tabs.Content value="user">
+          <form className="admin-actions admin-tabs" onSubmit={event => {
+            event.preventDefault();
+            const address = new FormData(event.currentTarget).get('email');
+            if (typeof address === 'string') {
+              setEmail(address.trim());
+              setRefresh(n => n + 1);
+            }
+          }}>
+            <label htmlFor="admin-email">Adresse e-mail</label>
+            <input className="admin-email" id="admin-email" name="email" type="email" defaultValue={email} required maxLength={254} />
+            <button className="btn" type="submit">Rechercher</button>
+          </form>
+          {email && status}
+          {stats && 'email' in stats && <UserStatisticsView stats={stats} />}
+        </Tabs.Content>
+      </Tabs.Root>
     </main>
   );
 }

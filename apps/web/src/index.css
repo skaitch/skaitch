@@ -10,7 +10,9 @@
 .admin-page h3 { font-size: 13px; font-weight: 600; margin: 16px 0 8px; color: var(--ink-2); }
 .admin-header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 20px; }
 .admin-actions, .admin-periods { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.admin-periods .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); }
+.admin-periods .btn[aria-pressed="true"], .admin-tabs .btn[data-state="active"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); }
+.admin-tabs { margin-bottom: 16px; }
+.admin-email { min-width: 0; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); }
 .admin-block { border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--panel); padding: 16px; margin-bottom: 16px; }
 .admin-figures { display: flex; flex-wrap: wrap; gap: 24px; margin: 0; }
 .admin-figures dt { color: var(--ink-3); font-size: 12px; }

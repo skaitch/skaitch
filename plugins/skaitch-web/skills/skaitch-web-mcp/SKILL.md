@@ -53,6 +53,7 @@ The `skaitch-web` server uses OAuth and lists the projects authorized for this c
 
 ### D. Structure
 - `create_storey` / `update_storey` with explicit elevation and slab thickness; inspect existing elevations first.
+- `align_storey` via `call_tool` to translate a storey onto a reference storey. Inspect both storey IDs first and report the returned offset and stair opening warnings.
 - `create_slab`, `create_roof` (polygon in world metres, `roofType`, `pitch`, `attach_walls:true` to trim walls under it).
 - `create_stair` with `geometry.targetId` = a real upper storey ID; edit via `update_element`.
 - `create_technical` / `update_technical` for wall-mounted technical elements (rotation 0 faces −Y).

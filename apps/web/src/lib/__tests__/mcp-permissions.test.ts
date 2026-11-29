@@ -31,7 +31,7 @@ it.each(['get_view', 'set_view', 'capture_view'])('allows %s for read grants but
   expect(() => authorizeMcpTool(name, {}, 'p', {})).toThrow('Access denied');
 });
 
-it.each(['generate_visualization','create_storey','update_storey','delete_storey'])('requires write grants for %s in every MCP transport', name => {
+it.each(['generate_visualization','create_storey','update_storey','align_storey','delete_storey'])('requires write grants for %s in every MCP transport', name => {
   expect(() => authorizeMcpTool(name, {}, 'p', { p: 'read' })).toThrow('read-only');
   expect(() => authorizeMcpTool(name, {}, 'p', { p: 'write' })).not.toThrow();
 });

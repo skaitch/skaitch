@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 vi.mock('../../lib/firebase', () => ({ auth: { currentUser: null } }));
-import { StatisticsView } from '../admin/AdminPage';
+import { StatisticsView, UserStatisticsView } from '../admin/AdminPage';
 import AdminLink from '../admin/AdminLink';
 import type { UsageStatistics } from '../../lib/adminClient';
 
@@ -34,4 +34,18 @@ it('shows empty periods without error', () => {
 
 it('shows no administration entry until the server confirms the role', () => {
   expect(renderToStaticMarkup(createElement(AdminLink))).toBe('');
+});
+
+it('shows account totals alongside the recorded daily operation breakdown', () => {
+  const html = renderToStaticMarkup(createElement(UserStatisticsView, {
+    stats: {
+      email: 'one@test.fr',
+      period: stats.period,
+      totals: stats.operations[0],
+      operationsPerDay: [{ day: '2026-11-16', calls: 3, operations: { 'bim:import-ifc': 2 } }],
+    },
+  }));
+  expect(html).toContain('one@test.fr');
+  expect(html).toContain('bim:import-ifc');
+  expect(html).toMatch(/<td>2026-11-16<\/td><td>2<\/td><td>3<\/td>/);
 });

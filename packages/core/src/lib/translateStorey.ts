@@ -1,5 +1,5 @@
-import type { IfcEntity, ItemsMap } from '@skaitch/core/types/ifc';
-import { validateStairOpenings } from '@skaitch/core/lib/stairGeometry';
+import type { IfcEntity, ItemsMap } from '../types/ifc.js';
+import { validateStairOpenings } from './stairGeometry.js';
 
 export interface StoreyTranslation { items: ItemsMap; warnings: string[]; movedIds: string[] }
 

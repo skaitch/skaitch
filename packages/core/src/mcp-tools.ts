@@ -83,6 +83,19 @@ export const TOOLS = [
   }
 },
   {
+    name: 'align_storey',
+    description: 'Horizontally align one storey to a reference storey using their wall axes or slab outlines. Translates the target storey contents and background plan, and returns the offset and any stair opening warnings.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        storey_id: { type: 'string', description: 'Model ID of the storey to move, from list_spatial_structure.' },
+        reference_storey_id: { type: 'string', description: 'Model ID of the storey to align to.' },
+        anchor: { type: 'string', enum: ['corner', 'center'], default: 'corner', description: 'Match the lower-left corners or the centres of the footprints.' },
+      },
+      required: ['storey_id', 'reference_storey_id'],
+    },
+  },
+  {
   "name": "delete_storey",
   "description": "Delete a storey. Nonempty storeys require recursive=true to delete all descendants.",
   "inputSchema": {

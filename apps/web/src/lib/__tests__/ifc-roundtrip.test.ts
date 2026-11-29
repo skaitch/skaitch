@@ -953,7 +953,7 @@ describe('translateStorey → patchIFC', () => {
   };
 
   it('moves every placement by the offset and keeps original bodies, with no duplicates', async () => {
-    const { translateStorey } = await import('@skaitch/ui/lib/translateStorey');
+    const { translateStorey } = await import('@skaitch/core/lib/translateStorey');
     const { items, warnings } = translateStorey(imported(), STOREY_APP_ID, DX, DY);
     expect(warnings).toEqual([]);
     const before = parseStep(FIXTURE_IFC);
@@ -982,7 +982,7 @@ describe('translateStorey → patchIFC', () => {
   });
 
   it('keeps doors and windows hosted at the same position along the moved wall', async () => {
-    const { translateStorey } = await import('@skaitch/ui/lib/translateStorey');
+    const { translateStorey } = await import('@skaitch/core/lib/translateStorey');
     const { items } = translateStorey(imported(), STOREY_APP_ID, DX, DY);
     expect((items[DOOR_APP_ID] as any).geom.t).toBe(0.4);
     expect((items[WIN_APP_ID] as any).geom.wallId).toBe(WALL_APP_ID);
@@ -992,7 +992,7 @@ describe('translateStorey → patchIFC', () => {
   });
 
   it('a fresh export of the translated model is shifted by the same offset', async () => {
-    const { translateStorey } = await import('@skaitch/ui/lib/translateStorey');
+    const { translateStorey } = await import('@skaitch/core/lib/translateStorey');
     const base = baseItems();
     const { items } = translateStorey(base, STOREY_APP_ID, DX, DY);
     const wallPoint = (text: string) => {

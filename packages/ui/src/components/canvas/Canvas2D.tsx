@@ -6,7 +6,7 @@ import { roomLabelPoint } from '@skaitch/core/survey/surveyFile';
 import { buildStair, STAIR_DEFAULTS, slabOpenings, stairAscentPath, stairFlightHandles, stairFlightLengthAt, stairFlightDimensions, stairBaseCount, canStartWithWinders, type StairGeom } from '@skaitch/core/lib/stairGeometry';
 import ReliabilityLayer from './ReliabilityLayer';
 import VectorPlanLayer from './VectorPlanLayer';
-import { alignBackgroundPlan, defaultAlignmentReference, storeyAlignmentPoints } from '../../lib/translateStorey';
+import { alignBackgroundPlan, defaultAlignmentReference, storeyAlignmentPoints } from '@skaitch/core/lib/translateStorey';
 import { buildVectorSnapIndex, snapToVector, vectorMetresPerUnit, vectorToWorld, worldToVector, type VectorSnapKind } from '@skaitch/core/cad/vectorPlan';
 import { renderPlan, DEFAULT_PENS, type PlanPens, type Primitive } from '@skaitch/core/drawing/plan';
 import PlanPrimitives, { type PrimitiveStyle } from './PlanPrimitives';

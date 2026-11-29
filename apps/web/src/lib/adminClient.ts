@@ -28,8 +28,23 @@ export async function isAdministrator(user: User): Promise<boolean> {
 
 export class NotFoundError extends Error {}
 
-export async function fetchUsageStatistics(user: User, days: Period): Promise<UsageStatistics> {
-  const response = await get(user, `days=${days}`);
+export interface UserUsageStatistics {
+  email: string;
+  period: UsageStatistics['period'];
+  totals: Omit<OperationStats, 'operation'>;
+  operationsPerDay: { day: string; calls: number; operations: Record<string, number> }[];
+}
+
+export function fetchUsageStatistics(user: User, days: Period): Promise<UsageStatistics> {
+  return fetchStatistics(user, `days=${days}`);
+}
+
+export function fetchUserUsageStatistics(user: User, days: Period, email: string): Promise<UserUsageStatistics | null> {
+  return fetchStatistics(user, new URLSearchParams({ days: String(days), email }).toString());
+}
+
+async function fetchStatistics<T>(user: User, query: string): Promise<T> {
+  const response = await get(user, query);
   if (response.status === 404) throw new NotFoundError('Introuvable.');
   if (!response.ok) {
     let detail = '';

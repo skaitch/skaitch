@@ -154,6 +154,7 @@ export async function executeCloudTool(uid: string, apiKey: string, name: string
   if (args.storey_id !== undefined && items[String(args.storey_id)]?.type !== 'Storey') throw new InputError('Storey not found');
   const computed = computeMcpModel(name, args, items, storeyId, catalogue, state.settings.lang);
   if ((computed.result as any)?.error) return { handled: true, result: computed.result };
+  if (name === 'align_storey' && !computed.changes.length) return { handled: true, result: computed.result };
   let next = { ...items };
   for (const change of computed.changes) {
     if (change.kind === 'add') next[change.item.id] = change.item;

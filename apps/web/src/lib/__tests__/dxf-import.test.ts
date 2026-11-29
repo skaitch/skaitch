@@ -275,7 +275,7 @@ describe('get_background_geometry', () => {
 
 describe('plan alignment', () => {
   it('translates an image or vector plan so the picked point lands on the target', async () => {
-    const { alignBackgroundPlan, storeyAlignmentPoints } = await import('@skaitch/ui/lib/translateStorey');
+    const { alignBackgroundPlan, storeyAlignmentPoints } = await import('@skaitch/core/lib/translateStorey');
     const plan = { x: 1, y: 2, w: 100, h: 50, scale: 0.01, calibrationPoints: [[1, 2], [2, 2]] as [number, number][] };
     expect(alignBackgroundPlan(plan, [1.5, 2.5], [10, 20])).toMatchObject({ x: 9.5, y: 19.5, calibrationPoints: [[9.5, 19.5], [10.5, 19.5]] });
     const items = { w: { id: 'w', type: 'Wall', parentId: 's0', geom: { x1: 0, y1: 0, x2: 4, y2: 0 } } } as any;
