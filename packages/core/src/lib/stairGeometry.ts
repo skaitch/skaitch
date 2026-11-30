@@ -4,6 +4,8 @@ export interface StairGeom {
   opening?: StairOpening;
   startWinders?: boolean;
   flightLengths?: number[];
+  flightSteps?: number[];
+  winderSteps?: number;
   landings?: { length: number; width: number }[];
   turnRadius?: number;
   x: number; y: number; rotation: number; width: number; going: number;
@@ -24,14 +26,21 @@ export function hasStairWinderStart(g: StairGeom) {
 export function stairBaseCount(g: StairGeom, height: number) {
   return g.count ?? Math.max(2, Math.round(height / .175));
 }
+const stairWinderSteps = (g: StairGeom) => g.winderSteps ?? (g.form === 'half' ? 6 : 3);
+
 export function stairFlightDimensions(g: StairGeom, count: number) {
   const flights = stairFlightCount(g.form);
-  const winders = g.landing ? 0 : g.form === 'half' ? 6 : 3;
+  const winders = g.landing ? 0 : stairWinderSteps(g);
   const total = count - 1 - (flights - 1) * winders;
   return Array.from({length: flights}, (_, i) => {
     const defaultSteps = Math.floor(total / flights) + (i < total % flights ? 1 : 0);
     // Restore the first flight of stairs saved by the former zero-length start option.
     const requested = i===0&&g.flightLengths?.[i]===0 ? undefined : g.flightLengths?.[i];
+    const measuredSteps = g.flightSteps?.[i];
+    const measuredLength = g.flightLengths?.[i];
+    if (measuredSteps !== undefined && measuredLength !== undefined) {
+      return { steps: measuredSteps, length: measuredLength, going: measuredSteps ? measuredLength / measuredSteps : g.going };
+    }
     const steps = requested === undefined ? defaultSteps : Math.max(1, Math.round(requested / g.going));
     return { steps, length: steps * g.going, going: g.going };
   });
@@ -49,8 +58,8 @@ export function buildStair(g: StairGeom, parentId: string | null, items: ItemsMa
   try { validateStair(g,parentId); } catch(e) { return {parts,warnings:[(e as Error).message],height,count:0,rise:0}; }
   const baseCount = stairBaseCount(g,height);
   const layout = stairFlightDimensions(g,baseCount);
-  const windersPerTurn = g.landing ? 0 : g.form==='half' ? 6 : 3;
-  const addedStartSteps=hasStairWinderStart(g)&&g.landing?(g.form==='half'?6:3):0;
+  const windersPerTurn = g.landing ? 0 : stairWinderSteps(g);
+  const addedStartSteps=hasStairWinderStart(g)&&g.landing?stairWinderSteps(g):0;
   const count = addedStartSteps + (g.form!=='spiral' && g.flightLengths?.length ? 1+layout.reduce((n,f)=>n+f.steps,0)+(stairFlightCount(g.form)-1)*windersPerTurn : baseCount);
   if (!Number.isInteger(count) || count < 2 || count > 300) return { parts, warnings: ['Nombre de marches : entier entre 2 et 300.'], height, count, rise: 0 };
   const rise = height / count;
@@ -106,14 +115,12 @@ export function buildStair(g: StairGeom, parentId: string | null, items: ItemsMa
     }
     if(2*Math.PI/da*rise < 2) warnings.push('Échappée entre les tours du colimaçon à vérifier.');
   } else {
-    const turns=flights-1;
-    const winders=g.landing?0:(g.form==='half'?6:3);
-    const straightSteps=count-1-turns*winders;
+    const winders = windersPerTurn;
     if(layout.some((f,i)=>f.steps<(i===0&&canStartWithWinders(g)?0:1))) return {parts:[],warnings:['Nombre de marches insuffisant pour cette forme.'],height,count,rise};
     const dimensions=layout;
     if(hasStairWinderStart(g)) {
       flightIndex=-1;
-      addWinder(angle,turnAngle,g.form==='half'?6:3);
+      addWinder(angle,turnAngle,stairWinderSteps(g));
       angle+=turnAngle*g.turn;
     }
     for(let flight=0;flight<flights;flight++) {
@@ -217,6 +224,17 @@ export function validateOpening(o:StairOpening,targetId:string,items:ItemsMap,ow
 export function validateStair(g:StairGeom,parentId:string|null,items?:ItemsMap,ownerId?:string) {
   if(![g.x,g.y,g.rotation,g.width,g.going,g.radius,g.railHeight].every(n=>typeof n==='number'&&Number.isFinite(n))||g.width<=0||g.going<=0||g.radius<0||g.railHeight<=0||!Object.prototype.hasOwnProperty.call(STAIR_FORMS,g.form)||![1,-1].includes(g.turn)||!['bars','solid'].includes(g.railStyle)||[g.landing,g.railLeft,g.railRight].some(v=>typeof v!=='boolean')||typeof g.targetId!=='string'||(g.count!==undefined&&(!Number.isInteger(g.count)||g.count<2||g.count>300))) throw new Error('Paramètres d’escalier invalides.');
   if(g.flightLengths!==undefined && (!Array.isArray(g.flightLengths)||g.flightLengths.length>3||g.flightLengths.some((n,i)=>typeof n!=='number'||!Number.isFinite(n)||n<0||(n===0&&!(i===0&&canStartWithWinders(g)))))) throw new Error('Longueurs de volées positives ; seule la première peut être nulle pour un départ rayonnant.');
+  if (g.flightSteps !== undefined && (g.form === 'spiral' || g.count !== undefined ||
+      !Array.isArray(g.flightSteps) || g.flightSteps.length !== stairFlightCount(g.form) ||
+      g.flightLengths?.length !== g.flightSteps.length ||
+      [...g.flightSteps].some((n, i) => !Number.isInteger(n) || n < 0 || n > 299 ||
+        (n === 0 ? i !== 0 || !canStartWithWinders(g) || g.flightLengths?.[i] !== 0 : (g.flightLengths?.[i] ?? 0) <= 0)))) {
+    throw new Error('Associer une longueur et un nombre de marches par volée, sans total count. Seule la première volée peut être nulle pour un départ rayonnant.');
+  }
+  if (g.winderSteps !== undefined && (!Number.isInteger(g.winderSteps) || g.winderSteps < 2 || g.winderSteps > 299 ||
+      g.form === 'straight' || g.form === 'spiral' || (g.landing && !hasStairWinderStart(g)))) {
+    throw new Error('winderSteps nécessite un tournant balancé et un entier entre 2 et 299.');
+  }
   if(g.landings!==undefined && (!Array.isArray(g.landings)||g.landings.length>2||g.landings.some(p=>!p||![p.length,p.width].every(n=>typeof n==='number'&&Number.isFinite(n)&&n>0)))) throw new Error('Dimensions des paliers invalides.');
   if(g.landing && g.form!=='spiral' && g.form!=='straight' && g.landings?.slice(0,stairFlightCount(g.form)-1).some(p=>p.length<g.width || p.width<(g.form==='half'?2*g.width:g.width))) throw new Error('Les paliers doivent contenir toute la largeur des volées.');
   if(g.turnRadius!==undefined && (typeof g.turnRadius!=='number'||!Number.isFinite(g.turnRadius)||g.turnRadius<0)) throw new Error('Rayon du tournant invalide.');

@@ -374,7 +374,7 @@ export const TOOLS = [
   },
   {
     name: 'create_stair',
-    description: 'Create a parametric staircase between two storeys. Forms: straight, quarter, doubleQuarter (three flights), half (two opposite flights), spiral. geometry accepts x,y,rotation (radians),width,going,form,targetId,count (omit for automatic),turn (1 or -1),landing (false for winders),landingLength (at least width),flightLengths (one length per straight flight; preserves existing flights; startWinders:true moves the first turn to the departure, preserving straight flight lengths),landings (one {length,width} per landing),turnRadius (inner radius for winders),radius (spiral inner radius; outer diameter = 2*(radius+width)),railLeft,railRight,railHeight,railStyle (bars or solid),opening ({slabId,x,y,width,depth}, only after user validation). Dimensions in metres. Stair writes reject treads or landings that intersect walls on the departure storey and report the generated straight-flight lengths and exit. If both floor plans show the stair, inspect both and pass arrival from the target plan. Use one stair across both levels. Edit with update_element.',
+    description: 'Create a parametric staircase between two storeys. Forms: straight, quarter, doubleQuarter (three flights), half (two opposite flights), spiral. geometry accepts x,y,rotation (radians),width,going,form,targetId,count (omit for automatic),turn (1 or -1),landing (false for winders),landingLength (at least width),flightLengths (one length per straight flight; preserves existing flights; startWinders:true moves the first turn to the departure, preserving straight flight lengths),landings (one {length,width} per landing),turnRadius (inner radius for winders),radius (spiral inner radius; outer diameter = 2*(radius+width)),railLeft,railRight,railHeight,railStyle (bars or solid),opening ({slabId,x,y,width,depth}, only after user validation). Dimensions in metres. Stair writes reject treads or landings that intersect walls on the departure storey and report the generated straight-flight lengths and exit. Inspect both plans when available. Count straight and turning treads on the clearest plan, usually the upper one, measure flight lengths on the calibrated plan, and use flightSteps with flightLengths, winderSteps, and arrival. If treads cannot be distinguished, ask for a measurement instead of guessing. Use one stair across both levels. Edit with update_element.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -399,6 +399,11 @@ export const TOOLS = [
             startWinders: { type: 'boolean' },
             turnRadius: { type: 'number', minimum: 0 },
             flightLengths: { type: 'array', maxItems: 3, items: { type: 'number', minimum: 0 } },
+            flightSteps: {
+              type: 'array', maxItems: 3, items: { type: 'integer', minimum: 0, maximum: 299 },
+              description: 'Pair each exact measured flightLengths entry with its straight tread count. The going becomes length divided by count. Omit count. Use 0 with length 0 for a winder-only departure.',
+            },
+            winderSteps: { type: 'integer', minimum: 2, maximum: 299, description: 'Treads per winder turn. Use the actual count visible on the plan.' },
             landings: {
               type: 'array', maxItems: 2,
               items: {
@@ -435,7 +440,7 @@ export const TOOLS = [
   },
   {
     name: 'update_element',
-    description: 'Update an element by ID or GlobalId. Use get_element_properties first. properties accepts name and editable type-specific fields (e.g. description, category, model, function, Material). geometry accepts stair parameters as in create_stair (count:null restores automatic calculation); other type-specific fields: furniture/generic x,y,w,d,h,rotation (radians); roof polygon,thickness,elevation,roofType,pitch (degrees),overhang,ridgeSwap,edges (as in create_roof); room polygon,height; slab polygon,thickness; marker x,y; dimension x1,y1,x2,y2; section x1,y1,x2,y2 (vertical cut) OR origin,normal ([plan x,elevation,-plan y] world coordinates), plus positive depth in metres; never mix line coordinates with origin/normal; technical x,y,rotation,mountHeight; storey level,elevation,thickness. Coordinates are in metres. For walls and doors/windows use update_wall and update_opening for geometry.',
+    description: 'Update an element by ID or GlobalId. Use get_element_properties first. properties accepts name and editable type-specific fields (e.g. description, category, model, function, Material). geometry accepts stair parameters as in create_stair (count:null restores automatic calculation; flightSteps:null and winderSteps:null clear measured counts); other type-specific fields: furniture/generic x,y,w,d,h,rotation (radians); roof polygon,thickness,elevation,roofType,pitch (degrees),overhang,ridgeSwap,edges (as in create_roof); room polygon,height; slab polygon,thickness; marker x,y; dimension x1,y1,x2,y2; section x1,y1,x2,y2 (vertical cut) OR origin,normal ([plan x,elevation,-plan y] world coordinates), plus positive depth in metres; never mix line coordinates with origin/normal; technical x,y,rotation,mountHeight; storey level,elevation,thickness. Coordinates are in metres. For walls and doors/windows use update_wall and update_opening for geometry.',
     inputSchema: { type: 'object', properties: {
       id: { type: 'string', description: 'Element ID or GlobalId' },
       arrival: STAIR_ARRIVAL,

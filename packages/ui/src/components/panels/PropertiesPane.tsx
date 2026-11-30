@@ -1505,20 +1505,20 @@ export default function PropertiesPane({
           const flights=stairFlightDimensions(g,stairBaseCount(g,model.height));
           const landings=Array.from({length:stairFlightCount(g.form)-1},(_,i)=>stairLandingDimensions(g,i));
           return <Section title="Escalier">
-          <Row label="Forme"><select value={g.form} onChange={e=>updateItem(it.id,{geom:{...g,form:e.target.value,...(['straight','spiral'].includes(e.target.value)&&g.flightLengths?.[0]===0?{flightLengths:g.flightLengths.map((v,i)=>i===0?g.going:v)}:{}),_edited:true}} as any)}>{Object.keys(STAIR_FORMS).map(v=><option key={v} value={v}>{makeT(lang)(STAIR_FORM_LABELS[v])}</option>)}</select></Row>
+          <Row label="Forme"><select value={g.form} onChange={e=>updateItem(it.id,{geom:{...g,form:e.target.value,flightSteps:undefined,winderSteps:undefined,...(['straight','spiral'].includes(e.target.value)&&g.flightLengths?.[0]===0?{flightLengths:g.flightLengths.map((v,i)=>i===0?g.going:v)}:{}),_edited:true}} as any)}>{Object.keys(STAIR_FORMS).map(v=><option key={v} value={v}>{makeT(lang)(STAIR_FORM_LABELS[v])}</option>)}</select></Row>
           <Row label="Étage d’arrivée"><select value={g.targetId} onChange={e=>upd('geom.targetId',e.target.value)}><option value="">{makeT(lang)("Choose…")}</option>{Object.values(items).filter(i=>i.type==='Storey' && i.id!==it.parentId).map(i=><option key={i.id} value={i.id}>{i.name}</option>)}</select></Row>
           {['x','y','width','going','railHeight'].map(k=><Row key={k} label={({x:'X',y:'Y',width:'Largeur',going:'Giron par défaut',radius:'Rayon intérieur',railHeight:'Hauteur garde-corps'} as any)[k]}><Num value={g[k]} min={k==='x'||k==='y'?undefined:0.01} onChange={v=>upd('geom.'+k,v)}/></Row>)}
           <Row label="Rotation (°)"><Num value={g.rotation*180/Math.PI} unit="°" onChange={v=>upd('geom.rotation',v*Math.PI/180)}/></Row>
-          <Row label="Calcul automatique"><input type="checkbox" checked={g.count==null} onChange={e=>updateItem(it.id,{geom:{...g,count:e.target.checked?undefined:model.count,flightLengths:undefined,_edited:true}} as any)}/></Row>
-          <Row label="Nombre de marches"><Num value={model.count} min={2} step={1} onChange={v=>updateItem(it.id,{geom:{...g,count:Math.round(v),flightLengths:undefined,_edited:true}} as any)}/></Row>
+          <Row label="Calcul automatique"><input type="checkbox" checked={g.count==null && !g.flightSteps} onChange={e=>updateItem(it.id,{geom:{...g,count:e.target.checked?undefined:model.count,flightLengths:undefined,flightSteps:undefined,_edited:true}} as any)}/></Row>
+          <Row label="Nombre de marches"><Num value={model.count} min={2} step={1} onChange={v=>updateItem(it.id,{geom:{...g,count:Math.round(v),flightLengths:undefined,flightSteps:undefined,_edited:true}} as any)}/></Row>
           {g.form!=='straight' && g.form!=='spiral' && <Row label="Départ sur marches rayonnantes">
-            <input type="checkbox" checked={hasStairWinderStart(g)} onChange={e=>updateItem(it.id,{geom:{...g,startWinders:e.target.checked,count:undefined,flightLengths:flights.map(f=>f.length),_edited:true}} as any)}/>
+            <input type="checkbox" checked={hasStairWinderStart(g)} onChange={e=>updateItem(it.id,{geom:{...g,startWinders:e.target.checked,winderSteps:undefined,count:undefined,flightSteps:!e.target.checked&&g.flightSteps?.[0]===0?undefined:g.flightSteps,flightLengths:flights.map(f=>!e.target.checked&&f.length===0?g.going:f.length),_edited:true}} as any)}/>
           </Row>}
           {g.form!=='spiral' && model.count>0 && flights.map((flight,i)=><Row key={'flight'+i} label={`Volée ${i+1} — longueur`}>
-            <Num value={flight.length} min={.01} onChange={v=>updateItem(it.id,{geom:{...g,flightLengths:flights.map((f,k)=>k===i?v:f.length),count:undefined,_edited:true}} as any)}/>
+            <Num value={flight.length} min={.01} onChange={v=>updateItem(it.id,{geom:{...g,flightLengths:flights.map((f,k)=>k===i?v:f.length),flightSteps:flight.steps===0?undefined:g.flightSteps,count:undefined,_edited:true}} as any)}/>
             <span className="unit">Giron : {flight.going.toFixed(3)} m</span>
           </Row>)}
-          {g.flightLengths && <Row label="Longueurs"><button className="btn ghost" onClick={()=>upd('geom.flightLengths',undefined)}>Recalculer avec le giron</button></Row>}
+          {g.flightLengths && <Row label="Longueurs"><button className="btn ghost" onClick={()=>updateItem(it.id,{geom:{...g,flightLengths:undefined,flightSteps:undefined,_edited:true}} as any)}>Recalculer avec le giron</button></Row>}
           {g.landing && g.form!=='spiral' && landings.map((palier,i)=><div key={'landing'+i} style={{display:'contents'}}>
             <Row label={`Palier ${i+1} — profondeur`}><Num value={palier.length} min={g.width} onChange={v=>upd('geom.landings',landings.map((p,k)=>k===i?{...p,length:v}:p))}/></Row>
             <Row label={`Palier ${i+1} — largeur`}><Num value={palier.width} min={g.form==='half'?2*g.width:g.width} onChange={v=>upd('geom.landings',landings.map((p,k)=>k===i?{...p,width:v}:p))}/></Row>
@@ -1527,7 +1527,7 @@ export default function PropertiesPane({
             <Num value={2*(g.width+(g.form==='spiral'?g.radius:g.turnRadius??(g.form==='half'?.05:0)))} min={2*g.width} onChange={v=>upd(g.form==='spiral'?'geom.radius':'geom.turnRadius',Math.max(0,v/2-g.width))}/>
           </Row>}
           <Row label="Sens"><select value={g.turn} onChange={e=>upd('geom.turn',Number(e.target.value))}><option value={1}>{makeT(lang)("Left")}</option><option value={-1}>{makeT(lang)("Right")}</option></select></Row>
-          {[['landing','Palier'],['railLeft','Garde-corps gauche'],['railRight','Garde-corps droit']].map(([k,l])=><Row key={k} label={l}><input type="checkbox" checked={g[k]} onChange={e=>updateItem(it.id,{geom:{...g,[k]:e.target.checked,...(k==='landing'&&e.target.checked&&g.flightLengths?.[0]===0?{flightLengths:g.flightLengths.map((v,i)=>i===0?g.going:v)}:{}),_edited:true}} as any)}/></Row>)}
+          {[['landing','Palier'],['railLeft','Garde-corps gauche'],['railRight','Garde-corps droit']].map(([k,l])=><Row key={k} label={l}><input type="checkbox" checked={g[k]} onChange={e=>updateItem(it.id,{geom:{...g,[k]:e.target.checked,...(k==='landing'?{winderSteps:undefined}:{}),...(k==='landing'&&e.target.checked&&g.flightLengths?.[0]===0?{flightLengths:g.flightLengths.map((v,i)=>i===0?g.going:v),flightSteps:undefined}:{}),_edited:true}} as any)}/></Row>)}
           <Row label="Garde-corps"><select value={g.railStyle} onChange={e=>upd('geom.railStyle',e.target.value)}><option value="bars">{makeT(lang)("Balusters")}</option><option value="solid">{makeT(lang)("Solid panels")}</option></select></Row>
           <StairOpeningEditor ownerId={it.id} key={it.id} g={g} parentId={it.parentId} items={items} onChange={o=>upd('geom.opening',o)}/>
           {model.warnings.map(w=><p key={w} role="alert">{w}</p>)}

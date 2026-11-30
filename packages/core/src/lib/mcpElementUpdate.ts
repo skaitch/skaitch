@@ -16,7 +16,7 @@ const fields: Record<string, string[]> = {
   Opening: ['description'], Stair: ['description'], Section: ['description'],
 };
 const geometry: Record<string, string[]> = {
-  Stair: ['x','y','rotation','width','going','form','targetId','count','turn','landing','radius','railLeft','railRight','railHeight','railStyle','landingLength','opening','flightLengths','landings','turnRadius','startWinders'],
+  Stair: ['x','y','rotation','width','going','form','targetId','count','turn','landing','radius','railLeft','railRight','railHeight','railStyle','landingLength','opening','flightLengths','flightSteps','winderSteps','landings','turnRadius','startWinders'],
   Section: ['x1','y1','x2','y2','origin','normal','depth'],
   Storey: ['level', 'elevation', 'thickness'], Room: ['polygon', 'height'], Slab: ['polygon', 'thickness'],
   Roof: ['polygon', 'thickness', 'elevation', 'roofType', 'pitch', 'overhang', 'ridgeSwap', 'edges'],
@@ -67,7 +67,7 @@ export function buildElementPatch(item: IfcEntity, properties: unknown, geom: un
       } else if (key === 'polygon') {
         if (!Array.isArray(value) || value.length < 3 || !value.every(p => Array.isArray(p) && p.length === 2 && p.every(n => typeof n === 'number' && Number.isFinite(n)))) throw new Error('polygon must contain at least three finite [x,y] points.');
       } else if (typeof value !== 'number' || !Number.isFinite(value) || (positive.has(key) && value <= 0)) throw new Error(`Invalid geometry value for ${key}.`);
-      updated[key] = item.type==='Stair' && (key==='count'||key==='opening'||key==='landingLength'||key==='flightLengths'||key==='landings'||key==='turnRadius') && value===null ? undefined : value;
+      updated[key] = item.type==='Stair' && (key==='count'||key==='opening'||key==='landingLength'||key==='flightLengths'||key==='flightSteps'||key==='winderSteps'||key==='landings'||key==='turnRadius') && value===null ? undefined : value;
     }
     if (item.type === 'Section') {
       const lineChanged = ['x1','y1','x2','y2'].some(key => key in changes);

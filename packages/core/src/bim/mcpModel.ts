@@ -26,6 +26,8 @@ function checkStair(geom: StairGeom, parentId: string | null, items: ItemsMap, a
   const end = path[path.length - 1];
   const approach = path[path.length - 2];
   const treads = model.parts.filter(part => part.kind !== 'rail');
+  const flights = geom.form === 'spiral' || !treads.length
+    ? [] : stairFlightDimensions(geom, stairBaseCount(geom, model.height));
   const exit = treads[treads.length - 1]?.polygon;
   let rotation: number | undefined;
   if (exit && end && approach) {
@@ -57,8 +59,10 @@ function checkStair(geom: StairGeom, parentId: string | null, items: ItemsMap, a
       : !end ? model.warnings[0] ?? 'Invalid stair geometry.'
       : arrivalMismatch ? 'Stair exit does not match the target storey reference within 5 cm and 5°. Adjust the stair and retry.' : undefined,
     stair_geometry: {
-      flight_lengths_m: geom.form === 'spiral' || !model.parts.length
-        ? [] : stairFlightDimensions(geom, stairBaseCount(geom, model.height)).map(flight => flight.length),
+      flight_lengths_m: flights.map(flight => flight.length),
+      straight_flights: flights.map(flight => ({ treads: flight.steps, length_m: flight.length, going_m: flight.going })),
+      drawn_treads: treads.filter(part => part.kind === 'step').length,
+      riser_height_m: model.rise,
       warnings: model.warnings,
       wall_conflicts: walls,
       start_point_m: path[0],

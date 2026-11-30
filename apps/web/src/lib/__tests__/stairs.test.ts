@@ -20,6 +20,28 @@ const items:ItemsMap={
 const g={...STAIR_DEFAULTS,targetId:'t',railLeft:false,railRight:false};
 const stair={id:'st_new',GlobalId:'A000000000000000000001',type:'Stair',ifcType:'IfcStair',name:'Escalier',Name:'Escalier',parentId:'s',geom:g} as const;
 
+it('preserves measured tread counts and exact lengths instead of rounding to the default going', () => {
+  const geometry = {
+    ...g, form: 'quarter' as const, landing: false, flightLengths: [.64, 2.91], flightSteps: [2, 12], winderSteps: 5,
+  };
+  const expected = {
+    straight_flights: [{ treads: 2, length_m: .64, going_m: .32 }, { treads: 12, length_m: 2.91, going_m: 2.91 / 12 }],
+    drawn_treads: 19,
+  };
+  const scene = { ...items, [stair.id]: stair };
+  for (const [tool, args] of [
+    ['create_stair', { geometry }],
+    ['update_element', { id: stair.id, geometry }],
+  ] as const) {
+    const result = computeMcpModel(tool, args, scene, 's', []);
+    expect(result.changes).toHaveLength(1);
+    expect(result.result).toMatchObject({ success: true, stair_geometry: expected });
+  }
+  const noStartFlight = { ...geometry, flightSteps: [0, 12], flightLengths: [0, 2.91] };
+  expect(buildStair(noStartFlight, 's', items).parts.filter(p => p.kind === 'step')).toHaveLength(17);
+  expect(computeMcpModel('create_stair', { geometry: { ...geometry, flightSteps: [12] } }, scene, 's', []).changes).toEqual([]);
+});
+
 it('checks the generated exit point and heading against the upper-storey reference', () => {
   const geometry = { ...g, going: .25, count: 11 };
   const scene = { ...items, [stair.id]: stair };
