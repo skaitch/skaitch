@@ -546,7 +546,18 @@ END-ISO-10303-21;`;
   // ── Room / Pièce (IFCSPACE) ─────────────────────────────────────────────────
   describe('Room / Pièce', () => {
 
-    it('create: injects a new IFCSPACE without viewer geometry', async () => {
+    function roomSolid(step: Map<number, StepEntity>, room: StepEntity) {
+      const byRef = (ref: string) => step.get(Number(ref.replace(/[()#]/g, '')))!;
+      const shape = byRef(room.args[6]);
+      expect(shape.type).toBe('IFCPRODUCTDEFINITIONSHAPE');
+      const body = byRef(shape.args[2]);
+      expect(body.args.slice(1, 3)).toEqual(["'Body'", "'SweptSolid'"]);
+      const solid = byRef(body.args[3]);
+      expect(solid.type).toBe('IFCEXTRUDEDAREASOLID');
+      return solid;
+    }
+
+    it('create: injects a new IFCSPACE with its extruded volume', async () => {
       const items = baseItems();
       items['rm_new'] = {
         id: 'rm_new', GlobalId: 'new-room-guid-test', type: 'Room', ifcType: 'IfcSpace',
@@ -564,8 +575,8 @@ END-ISO-10303-21;`;
       const spaces = entitiesOfType(step, 'IFCSPACE');
       const newRoom = spaces.find(([, e]) => e.args[0] === "'new-room-guid-test'");
       expect(newRoom, 'new IFCSPACE entity must appear').toBeDefined();
-      expect(newRoom![1].args[5]).toBe('$');
-      expect(newRoom![1].args[6]).toBe('$');
+      expect(hasGeom(newRoom![1])).toBe(true);
+      expect(Number(roomSolid(step, newRoom![1]).args[3])).toBeCloseTo(2.8);
     });
 
     it('create: emits IFCRELAGGREGATES linking room to storey', async () => {
@@ -585,14 +596,15 @@ END-ISO-10303-21;`;
       expect(aggToStorey, 'IFCRELAGGREGATES to storey must exist').toBeDefined();
     });
 
-    it('update: removes geometry for edited IFCSPACE so the viewer cannot draw a box', async () => {
+    it('update: rebuilds the volume of an edited IFCSPACE without a recorded origin', async () => {
       const items = baseItems();
       (items[ROOM_APP_ID] as any).geom.polygon = [[0, 0], [6, 0], [6, 5], [0, 5]];
       (items[ROOM_APP_ID] as any).geom._edited = true;
 
-      const room = parseStep(await patchIFC(items, toBuffer(FIXTURE_IFC))).get(400)!;
-      expect(room.args[5]).toBe('$');
-      expect(room.args[6]).toBe('$');
+      const step = parseStep(await patchIFC(items, toBuffer(FIXTURE_IFC)));
+      const room = step.get(400)!;
+      expect(hasGeom(room)).toBe(true);
+      expect(roomSolid(step, room).args[0]).not.toBe('#411');
     });
 
     it('update: translating an imported IFCSPACE keeps its body and moves its placement', async () => {
@@ -609,7 +621,7 @@ END-ISO-10303-21;`;
       expect(room.args[6]).toBe('#402');
     });
 
-    it('update: reshaping an imported IFCSPACE removes its stale geometry', async () => {
+    it('update: reshaping an imported IFCSPACE extrudes the new contour', async () => {
       const items = baseItems();
       (items[ROOM_APP_ID] as any).geom = {
         ...(items[ROOM_APP_ID] as any).geom,
@@ -619,9 +631,16 @@ END-ISO-10303-21;`;
         _shapeEdited: true,
       };
 
-      const room = parseStep(await patchIFC(items, toBuffer(FIXTURE_IFC))).get(400)!;
-      expect(room.args[5]).toBe('$');
-      expect(room.args[6]).toBe('$');
+      const step = parseStep(await patchIFC(items, toBuffer(FIXTURE_IFC)));
+      const room = step.get(400)!;
+      expect(hasGeom(room)).toBe(true);
+      const solid = roomSolid(step, room);
+      const profile = step.get(Number(solid.args[0].slice(1)))!;
+      const contour = step.get(Number(profile.args[2].slice(1)))!;
+      const vertices = [...contour.args[0].matchAll(/#(\d+)/g)].map(([, id]) =>
+        cartesianPointTuple(step, Number(id)),
+      );
+      expect(vertices).toEqual([[0, 0], [7, 0], [7, 4], [0, 4], [0, 0]]);
     });
 
     it('update: GlobalId is unchanged after geometry patch', async () => {

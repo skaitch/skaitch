@@ -172,20 +172,20 @@ export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, cen
   };
 
   // IFCEXTRUDEDAREASOLID(prof) -> IFCSHAPEREPRESENTATION -> IFCPRODUCTDEFINITIONSHAPE
-  const swept = (profN: number, height: number, color?: [number, number, number]): number => {
-    const e = styledSweptSolid(profN, height, 0, 0.0, color);
+  const swept = (profN: number, height: number, color?: [number, number, number], transparency = 0): number => {
+    const e = styledSweptSolid(profN, height, 0, transparency, color);
     const r = emit(`IFCSHAPEREPRESENTATION(${REF(ctxId)},\x27Body\x27,\x27SweptSolid\x27,(${REF(e)}))`);
     return emit(`IFCPRODUCTDEFINITIONSHAPE($,$,(${REF(r)}))`);
   };
 
   // Closed polygon (points in local space) → IFCPRODUCTDEFINITIONSHAPE
-  const polyShape = (localPoly: [number, number][], height: number, color?: [number, number, number], holes: [number,number][][] = []): number => {
+  const polyShape = (localPoly: [number, number][], height: number, color?: [number, number, number], holes: [number,number][][] = [], transparency = 0): number => {
     const pts = localPoly.map(([x, y]) => pt2(x, y));
     pts.push(pts[0]);
     const poly = emit(`IFCPOLYLINE((${pts.map(REF).join(',')}))`);
     const holeNs=holes.map(hole=>{const vertices=hole.map(([x,y])=>pt2(x,y));vertices.push(vertices[0]);return emit(`IFCPOLYLINE((${vertices.map(REF).join(',')}))`);});
     const prof = emit(holeNs.length ? `IFCARBITRARYPROFILEDEFWITHVOIDS(.AREA.,$,${REF(poly)},(${holeNs.map(REF).join(',')}))` : `IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,${REF(poly)})`);
-    return swept(prof, height, color);
+    return swept(prof, height, color, transparency);
   };
 
   // Roof solid as IFCFACETEDBREP (pitched faces can't be a vertical extrusion).
@@ -605,7 +605,6 @@ export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, cen
   };
 
   // Update both ObjectPlacement (arg[5]) and Representation (arg[6]).
-  // Used only for new (AI-generated) elements that have no original IFC geometry.
   const patchGeom = (expId: string, newPlacId: number, newShapeId: number) => {
     if (patchedExpIds.has(expId)) return;
     const ent = lineIndex.get(expId);
@@ -624,16 +623,6 @@ export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, cen
     const a = splitArgs(ent.args);
     if (a.length < 7) return;
     a[6] = REF(newShapeId);
-    patchLine(expId, a);
-  };
-
-  const patchNoGeometry = (expId: string) => {
-    const ent = lineIndex.get(expId);
-    if (!ent) return;
-    const a = splitArgs(ent.args);
-    if (a.length < 7) return;
-    a[5] = '$';
-    a[6] = '$';
     patchLine(expId, a);
   };
 
@@ -1161,25 +1150,22 @@ export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, cen
       // ── Room (IFCSPACE) ────────────────────────────────────────────────────
       case 'Room': {
         const r = item as IfcSpaceEntity;
-        if (wasEdited(r)) {
-          console.log('[patchIFC] Room (Edited):', { id: r.id, name: r.name, expId });
-        }
-        // Use ObjectPlacement world origin (stored by importIFC) so that the original
-        // local profile polygon renders at the correct world position.
-        // Fallback to polygon[0] for AI-generated rooms (no _placementWorld).
-        const pw = r.geom._placementWorld;
-        const [px, py] = pw ?? r.geom.polygon[0] ?? [0, 0];
-        if (expId) {
-          // A rigid move keeps the original space body: only its placement follows.
-          // A reshaped space has no regenerated body, so its stale one is dropped.
-          if (wasEdited(r)) {
-            if (!wasShapeEdited(r) && pw) patchPlacementInPlace(expId, parentPlacId, px + cox, py + coy, 0);
-            else patchNoGeometry(expId);
-          }
+        if (expId && !wasEdited(r)) break;
+
+        const { polygon, height, _placementWorld: origin } = r.geom;
+        const [px, py] = origin ?? polygon[0] ?? [0, 0];
+        if (expId && origin && !wasShapeEdited(r) && splitArgs(lineIndex.get(expId)!.args)[6]?.startsWith('#')) {
+          patchPlacementInPlace(expId, parentPlacId, px + cox, py + coy, 0);
           break;
         }
-        {
-          const id = emit(`IFCSPACE(${S(r.GlobalId)},$,${S(r.name)},$,$,$,$,$,$,.ELEMENT.,.INTERNAL.)`);
+
+        const placement = plac(parentPlacId, px + cox, py + coy, 0);
+        const local = polygon.map(([x, y]): [number, number] => [x - px, y - py]);
+        const shape = polyShape(local, height, [0.55, 0.80, 0.55], [], 0.85);
+        if (expId) {
+          patchGeom(expId, placement, shape);
+        } else {
+          const id = emit(`IFCSPACE(${S(r.GlobalId)},$,${S(r.name)},$,$,${REF(placement)},${REF(shape)},$,.ELEMENT.,.INTERNAL.,$)`);
           getBucket(storeyId).spaces.push(id);
         }
         break;
