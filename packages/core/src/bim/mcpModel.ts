@@ -4,7 +4,7 @@ import type { ElementDef } from '../data/elementCatalogue.js';
 import { guid } from '../data/starter.js';
 import { wallRoofProfile } from '../lib/wallRoof.js';
 import { ROOF_DEFAULTS } from '../lib/roofGeometry.js';
-import { buildStair, stairBaseCount, stairFlightDimensions, STAIR_DEFAULTS, validateStair, type StairGeom } from '../lib/stairGeometry.js';
+import { buildStair, stairAscentPath, stairBaseCount, stairFlightDimensions, STAIR_DEFAULTS, validateStair, type StairGeom } from '../lib/stairGeometry.js';
 import { connectedWallEndpoints, wallGeomWithEndpoint, type WallEnd } from '../lib/wallContinuity.js';
 import { openingOrientation } from '../lib/openingOrientation.js';
 import { furniturePlacement } from '../lib/furniturePlacement.js';
@@ -18,19 +18,54 @@ import { parsePixelSpace, planCalibrationFor, type PlanCalibration } from '../li
 import { storeyAlignmentOffset, translateStorey } from '../lib/translateStorey.js';
 type IfcEntity = ItemsMap[string];
 
-function checkStair(geom: StairGeom, parentId: string | null, items: ItemsMap, ownerId?: string) {
+function checkStair(geom: StairGeom, parentId: string | null, items: ItemsMap, arrival: unknown, ownerId?: string) {
   validateStair(geom, parentId, items, ownerId);
   const model = buildStair(geom, parentId, items);
   const walls = model.wallConflicts ?? [];
+  const path = stairAscentPath(model.parts);
+  const end = path[path.length - 1];
+  const approach = path[path.length - 2];
+  const treads = model.parts.filter(part => part.kind !== 'rail');
+  const exit = treads[treads.length - 1]?.polygon;
+  let rotation: number | undefined;
+  if (exit && end && approach) {
+    const nx = exit[2][1] - exit[1][1], ny = exit[1][0] - exit[2][0];
+    const sign = nx * (end[0] - approach[0]) + ny * (end[1] - approach[1]) < 0 ? -1 : 1;
+    rotation = Math.atan2(sign * ny, sign * nx);
+  }
+  let positionError: number | undefined;
+  let rotationError: number | undefined;
+  if (arrival !== undefined) {
+    const reference = arrival as { point?: unknown; rotation?: unknown } | null;
+    const point = reference?.point;
+    const angle = reference?.rotation;
+    if (!Array.isArray(point) || point.length !== 2 ||
+      !point.every(value => typeof value === 'number' && Number.isFinite(value)) ||
+      (angle !== undefined && (typeof angle !== 'number' || !Number.isFinite(angle)))) {
+      throw new Error('arrival requires a finite [x,y] point in world metres and an optional rotation in radians.');
+    }
+    if (end) positionError = Math.hypot(end[0] - point[0], end[1] - point[1]);
+    if (typeof angle === 'number' && rotation !== undefined) {
+      const delta = rotation - angle;
+      rotationError = Math.abs(Math.atan2(Math.sin(delta), Math.cos(delta)));
+    }
+  }
+  const arrivalMismatch = (positionError ?? 0) > .05 || (rotationError ?? 0) > Math.PI / 36;
   return {
     error: walls.length
       ? `Stair intersects walls: ${walls.map(wall => wall.name || wall.id).join(', ')}. Adjust the placement or flight dimensions and retry.`
-      : model.parts.length ? undefined : model.warnings[0] ?? 'Invalid stair geometry.',
+      : !end ? model.warnings[0] ?? 'Invalid stair geometry.'
+      : arrivalMismatch ? 'Stair exit does not match the target storey reference within 5 cm and 5°. Adjust the stair and retry.' : undefined,
     stair_geometry: {
       flight_lengths_m: geom.form === 'spiral' || !model.parts.length
         ? [] : stairFlightDimensions(geom, stairBaseCount(geom, model.height)).map(flight => flight.length),
       warnings: model.warnings,
       wall_conflicts: walls,
+      start_point_m: path[0],
+      arrival_point_m: end,
+      arrival_rotation_rad: rotation,
+      arrival_position_error_m: positionError,
+      arrival_rotation_error_rad: rotationError,
     },
   };
 }
@@ -441,7 +476,7 @@ export function computeMcpModel(name: string, args: Record<string, unknown>, ite
         if(!raw||typeof raw!=='object'||Array.isArray(raw)) return {error:'geometry must be an object'};
         const geom={...STAIR_DEFAULTS,...raw};
         let check;
-        try { check = checkStair(geom, parentId, items); } catch (error) { return { error: (error as Error).message }; }
+        try { check = checkStair(geom, parentId, items, args.arrival); } catch (error) { return { error: (error as Error).message }; }
         if (check.error) return check;
         const id='st_'+Math.random().toString(36).slice(2,10),name=nameOr('stair');
         addItem({id,GlobalId:guid(id),type:'Stair',ifcType:'IfcStair',name,Name:name,parentId,geom});
@@ -450,11 +485,12 @@ export function computeMcpModel(name: string, args: Record<string, unknown>, ite
       case 'update_element': {
         const found = resolveId(String(args.id));
         if (!found) return { error: `Element not found: ${args.id}` };
+        if (args.arrival !== undefined && found.type !== 'Stair') return { error: 'arrival applies only to stairs.' };
         if (args.attach_walls !== undefined && found.type !== 'Roof') return { error: 'attach_walls applies only to roofs.' };
         try {
           const patch = buildElementPatch(found, args.properties, args.geometry);
-          const stairCheck = found.type === 'Stair' && patch.geom
-            ? checkStair(patch.geom as StairGeom, found.parentId, items, found.id) : undefined;
+          const stairCheck = found.type === 'Stair' && (patch.geom || args.arrival !== undefined)
+            ? checkStair((patch.geom ?? found.geom) as StairGeom, found.parentId, items, args.arrival, found.id) : undefined;
           if (stairCheck?.error) return stairCheck;
           updateItem(found.id, patch as any);
           const attached = found.type === 'Roof' ? attachWalls({ ...found, ...patch } as IfcEntity) : [];

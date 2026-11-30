@@ -20,6 +20,30 @@ const items:ItemsMap={
 const g={...STAIR_DEFAULTS,targetId:'t',railLeft:false,railRight:false};
 const stair={id:'st_new',GlobalId:'A000000000000000000001',type:'Stair',ifcType:'IfcStair',name:'Escalier',Name:'Escalier',parentId:'s',geom:g} as const;
 
+it('checks the generated exit point and heading against the upper-storey reference', () => {
+  const geometry = { ...g, going: .25, count: 11 };
+  const scene = { ...items, [stair.id]: stair };
+  for (const [tool, args] of [
+    ['create_stair', { geometry }],
+    ['update_element', { id: stair.id, geometry }],
+  ] as const) {
+    const run = (arrival: unknown) => computeMcpModel(tool, { ...args, arrival }, scene, 's', []);
+    const matched = run({ point: [2.52, 0], rotation: 2 * Math.PI });
+    expect(matched.changes).toHaveLength(1);
+    expect(matched.result).toMatchObject({
+      success: true,
+      stair_geometry: { start_point_m: [0, 0], arrival_point_m: [2.5, 0], arrival_rotation_rad: 0 },
+    });
+    for (const arrival of [{ point: [2.7, 0] }, { point: [2.5, 0], rotation: Math.PI }]) {
+      expect(run(arrival)).toMatchObject({
+        changes: [],
+        result: { error: expect.stringContaining('target storey reference'), stair_geometry: { arrival_point_m: [2.5, 0] } },
+      });
+    }
+    expect(run({ point: ['2.5', 0] })).toMatchObject({ changes: [], result: { error: expect.stringContaining('finite') } });
+  }
+});
+
 it('rejects stair writes when the generated steps enter a wall and reports the actual flight lengths', () => {
   const geometry = {
     ...g, x: 5.25, y: 3.4, rotation: Math.PI / 2, width: .9, going: .24,
