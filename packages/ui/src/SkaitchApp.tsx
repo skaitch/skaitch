@@ -146,7 +146,7 @@ export default function SkaitchApp({ platform }: { platform: SkaitchPlatform }) 
     catch (error) { setRtToast({ ok: false, msg: String((error as Error).message || error) }); return; }
     setScreen('home');
     setActiveProjectId(null);
-    persistUi({ activeProjectId: null });
+    persistUi({ activeProjectId: null, chatOpenFor: null });
   }, [activeProjectId, saveProject, items, persistUi, catalogueJson]);
 
   const handleCreateProject = useCallback(async () => {
@@ -175,7 +175,20 @@ export default function SkaitchApp({ platform }: { platform: SkaitchPlatform }) 
   const [planDragOver, setPlanDragOver] = useState(false);
   const [query, setQuery] = useState('');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
-  const [chatOpen, setChatOpen] = useState(false);
+  const chatStorageKey = JSON.stringify([uid, activeProjectId]);
+  const chatOpen = uiState.chatOpenFor === chatStorageKey;
+  const setChatOpen = (open: boolean) => persistUi({ chatOpenFor: open ? chatStorageKey : null });
+  const restoreChatOnRefresh = useRef({ key: uiState.chatOpenFor, projectId: uiState.activeProjectId });
+
+  useEffect(() => {
+    const saved = restoreChatOnRefresh.current;
+    if (!uid || projectsLoading || !saved) return;
+    restoreChatOnRefresh.current = null;
+    if (screen === 'home' && saved.key === JSON.stringify([uid, saved.projectId])) {
+      const project = projectList.find(({ id }) => id === saved.projectId);
+      if (project) void handleOpenProject(project).catch(console.error);
+    }
+  }, [uid, projectsLoading, projectList, screen, handleOpenProject]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [helpDocOpen, setHelpDocOpen] = useState(false);
   const [treeCollapsed, setTreeCollapsed] = useState(uiState.treeCollapsed || false);
@@ -849,7 +862,7 @@ export default function SkaitchApp({ platform }: { platform: SkaitchPlatform }) 
   const editorHeader = <EditorHeader
     projectName={activeProject?.name ?? proj?.name ?? ''} lang={lang}
     onHome={handleGoHome} undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo}
-    onAssistant={() => setChatOpen(o => !o)} assistantOpen={chatOpen}
+    onAssistant={() => setChatOpen(!chatOpen)} assistantOpen={chatOpen}
     actions={<ProjectActions lang={lang} onImport={handleImportIFC} onImportSkaitch={handleImportSkaitch} onSync={syncIfc} onVerify={verifyIfc} onExport={exportProject} />}
     context={isMobile && <label className="header-storey"><span>{t('storey')}</span>
       <select value={focusStorey} onChange={e => setFocusStorey(e.target.value)}>
@@ -914,7 +927,7 @@ export default function SkaitchApp({ platform }: { platform: SkaitchPlatform }) 
         />
         {platform.renderSettings({ open: settingsOpen, onClose: () => setSettingsOpen(false), ai, setAi, t, lang, onLangChange: setLang, projects: projectList, accountId: uid })}
         <Fragment key={`${uid}:${activeProjectId}`}>{platform.renderChat({
-          open: chatOpen, onClose: () => setChatOpen(false), items, ai, selection, setSelection,
+          accountId: uid, projectId: activeProjectId, storageKey: chatStorageKey, open: chatOpen, onClose: () => setChatOpen(false), items, ai, selection, setSelection,
           addItem, updateItem, deleteItems, injectIfc: handleInjectIFC, focusStorey, t, lang, view2d,
           catalogue: fullCatalogue, chatPrompt, clearChatPrompt: () => setChatPrompt(null), executeToolWithValidation: mcpExecute,
         })}</Fragment>
@@ -1285,7 +1298,7 @@ export default function SkaitchApp({ platform }: { platform: SkaitchPlatform }) 
       {/* MODALS */}
       {platform.renderSettings({ open: settingsOpen, onClose: () => setSettingsOpen(false), ai, setAi, t, lang, onLangChange: setLang, projects: projectList, accountId: uid })}
       <Fragment key={`${uid}:${activeProjectId}`}>{platform.renderChat({
-        open: chatOpen, onClose: () => setChatOpen(false), items, ai, selection, setSelection,
+        accountId: uid, projectId: activeProjectId, storageKey: chatStorageKey, open: chatOpen, onClose: () => setChatOpen(false), items, ai, selection, setSelection,
         addItem, updateItem, deleteItems, injectIfc: handleInjectIFC, focusStorey, t, lang, view2d,
         catalogue: fullCatalogue, chatPrompt, clearChatPrompt: () => setChatPrompt(null), executeToolWithValidation: mcpExecute,
       })}</Fragment>

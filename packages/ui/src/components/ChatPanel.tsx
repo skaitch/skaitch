@@ -1,17 +1,23 @@
+import { History, MessageSquare, Plus, Trash2 } from 'lucide-react';
 import { findCredential, localAiEndpoint } from '@skaitch/core/lib/aiCredentialTarget';
 import { detachToolImage } from '@skaitch/core/lib/detachToolImage';
 import { TOOLS as MCP_TOOLS } from '@skaitch/core/mcp-tools';
 import { fetchConversation, conversationIntent, adjustConversation, discoverModelCapabilities } from '../lib/aiService';
-import { CHAT_SKILLS, CODE_MODE_TOOLS, searchChatTools, TOOL_HINTS } from '@skaitch/core/ai/tools';
+import { CHAT_SKILLS, searchChatTools, TOOL_HINTS } from '@skaitch/core/ai/tools';
 export { getToolSchema } from '@skaitch/core/ai/tools';
 import { runCodeMode } from '../lib/codeMode';
 import { makeT } from '@skaitch/core/data/i18n';
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'react';
+import { get as idbGet, del as idbDelete, update as idbUpdate } from 'idb-keyval';
+import { recordConversation } from '../lib/chatHistory';
+import type { ChatHistory, ChatHistoryStore, ChatMessage as Message, ChatToolCall as ToolCall } from '../lib/chatHistory';
 import type { ChatSlotProps } from '../platform';
 import type { ItemsMap, IfcEntity, AiConfig, ViewState2D } from '@skaitch/core/types/ifc';
 
 
 interface Props {
+  historyStore?: ChatHistoryStore;
+  storageKey: ChatSlotProps['storageKey'];
   catalogue: ChatSlotProps['catalogue'];
   open: boolean;
   onClose: () => void;
@@ -31,19 +37,6 @@ interface Props {
   clearChatPrompt?: () => void;
   /** Shared MCP executor; it handles validation according to the editor setting. */
   executeToolWithValidation: (name: string, args: Record<string, unknown>) => Promise<unknown>;
-}
-
-interface ToolCall {
-  name: string;
-  args: Record<string, unknown>;
-  result: unknown;
-}
-
-interface Message {
-  role: 'assistant' | 'user' | 'tool';
-  content?: string;
-  tools?: ToolCall[];
-  thinking?: string;
 }
 
 import type { ConversationTurn, ModelCapabilities } from '@skaitch/core/types/ai';
@@ -335,11 +328,11 @@ const READ_ONLY_TOOLS = new Set([
   'search_tools', 'load_skill', 'call_tool', 'execute_script', 'get_view', 'set_view', 'capture_view',
   'get_ifc_scene_overview', 'list_ifc_entities', 'get_element_properties', 'get_survey', 'get_survey_photo',
   'get_storey_plan_image', 'get_storey_floorplan', 'list_spatial_structure',
-  'list_projects', 'select_project', 'select_storey', 'measure_distance', 'export_ifc', 'list_opening_types', 'list_object_types',
+  'list_projects', 'select_project', 'select_storey', 'measure_distance', 'export_ifc', 'list_opening_types', 'get_catalogue_by_type', 'list_object_types',
 ]);
 
 export default function ChatPanel({
-  open, onClose, items, catalogue, ai, selection, setSelection,
+  storageKey, historyStore, open, onClose, items, catalogue, ai, selection, setSelection,
   addItem, updateItem, deleteItems, injectIfc, focusStorey, t, lang, view2d,
   chatPrompt, clearChatPrompt, executeToolWithValidation,
 }: Props) {
@@ -351,9 +344,29 @@ export default function ChatPanel({
   };
 
   const [messages, setMessages] = useState<Message[]>([initMsg]);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [history, setHistory] = useState<ChatHistory>({ revision: 0, currentId: null, conversations: [] });
+  const latestHistory = useRef(history);
+  const savedHistory = useRef(history);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const displayedMessages = useRef(messages);
+  const [showHistory, setShowHistory] = useState(false);
+  const [changingHistory, setChangingHistory] = useState(false);
+  const historyAction = useRef(false);
+  const [historyError, setHistoryError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const fr = lang === 'fr';
+  const pendingWrites = useRef(0);
+  const historyKey = `chat-history:${storageKey}`;
+  const positionKey = `chat-position:${storageKey}`;
+  const store = useMemo<ChatHistoryStore>(() => historyStore ?? {
+    load: () => idbGet(`${historyKey}:v2`),
+    save: (previous, next) => idbUpdate<ChatHistory>(`${historyKey}:v2`, stored => {
+      if ((stored?.revision ?? 0) !== previous.revision) throw new Error('Chat history changed');
+      return next;
+    }),
+  }, [historyStore, historyKey]);
   const [input, setInput]       = useState('');
-  const [scriptMode, setScriptMode] = useState(false);
-  const [scriptDraft, setScriptDraft] = useState('');
   const [busy, setBusy]         = useState(false);
   const [attachment, setAttachment] = useState<string | null>(null);
   const [showActionsMenu, setShowActionsMenu] = useState(false);
@@ -361,12 +374,129 @@ export default function ChatPanel({
   const lastInjectedImage = useRef<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const followLatest = useRef(true);
   const abortControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => { abortControllerRef.current?.abort(); }, []);
 
   useEffect(() => {
-    if (bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
+    if (!open || historyLoaded) return;
+    let cancelled = false;
+    async function load() {
+      const loaded = await store.load();
+      if (cancelled) return;
+      let next = loaded ?? savedHistory.current;
+      if (!loaded) {
+        const legacy = await idbGet<Message[]>(historyKey);
+        if (cancelled) return;
+        if (legacy && legacy.length > 1) {
+          next = { ...recordConversation(next, crypto.randomUUID(), legacy.slice(1)), revision: 1 };
+          await store.save(savedHistory.current, next);
+          await idbDelete(historyKey).catch(console.error);
+        }
+      }
+      if (cancelled) return;
+      if (cancelled) return;
+      savedHistory.current = latestHistory.current = next;
+      setHistory(next);
+      setMessages(previous => {
+        const selected = next.conversations.find(conversation => conversation.id === next.currentId);
+        displayedMessages.current = [previous[0], ...(selected?.messages ?? [])];
+        return displayedMessages.current;
+      });
+      setHistoryError(false);
+      setHistoryLoaded(true);
+    }
+    void load().catch(() => { if (!cancelled) setHistoryError(true); });
+    return () => { cancelled = true; };
+  }, [store, historyKey, open, historyLoaded, loadAttempt]);
+
+  useEffect(() => {
+    const warnIfSaving = (event: BeforeUnloadEvent) => {
+      if (!pendingWrites.current) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warnIfSaving);
+    return () => window.removeEventListener('beforeunload', warnIfSaving);
+  }, []);
+
+  const persistHistory = useCallback((next: ChatHistory) => {
+    pendingWrites.current++;
+    const write = queue.current.catch(() => {}).then(async () => {
+      const previous = savedHistory.current;
+      const updated = { ...next, revision: previous.revision + 1 };
+      await store.save(previous, updated);
+      savedHistory.current = updated;
+      setHistoryError(false);
+    }).finally(() => { pendingWrites.current--; });
+    queue.current = write;
+    void write.catch(() => setHistoryError(true));
+    return write;
+  }, [store]);
+
+  const saveHistory = useCallback((messages: Message[]) => {
+    const visible = messages.slice(1).filter(message =>
+      message.role !== 'assistant' || message.content || message.thinking || message.tools?.length
+    );
+    if (!visible.length) return;
+    const previous = latestHistory.current;
+    const next = recordConversation(previous, previous.currentId ?? crypto.randomUUID(), visible);
+    latestHistory.current = next;
+    setHistory(next);
+    void persistHistory(next);
+  }, [persistHistory]);
+
+  useEffect(() => {
+    if (busy || !historyLoaded || displayedMessages.current === messages) return;
+    displayedMessages.current = messages;
+    saveHistory(messages);
+  }, [historyLoaded, busy, messages, saveHistory]);
+
+  const changeHistory = async (id: string | null, remove?: string) => {
+    if (historyAction.current || busy || abortControllerRef.current) return;
+    historyAction.current = true;
+    setChangingHistory(true);
+    const next = {
+      ...latestHistory.current,
+      currentId: id,
+      conversations: latestHistory.current.conversations.filter(conversation =>
+        remove !== 'all' && conversation.id !== remove),
+    };
+    try {
+      await persistHistory(next);
+      latestHistory.current = next;
+      setHistory(next);
+      if (id !== history.currentId || id === null) {
+        const selected = next.conversations.find(conversation => conversation.id === id);
+        displayedMessages.current = [initMsg, ...(selected?.messages ?? [])];
+        setMessages(displayedMessages.current);
+        followLatest.current = true;
+        lastInjectedImage.current = null;
+        setInput('');
+        setAttachment(null);
+      }
+      setShowHistory(false);
+    } catch {
+      // The visible history remains available when the write fails.
+    } finally {
+      historyAction.current = false;
+      setChangingHistory(false);
+    }
+  };
+
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    let saved: string | null = null;
+    try { saved = localStorage.getItem(positionKey); } catch {}
+    const offset = saved === null ? NaN : Number(saved);
+    followLatest.current = !Number.isFinite(offset);
+    body.scrollTop = followLatest.current ? body.scrollHeight : offset;
+  }, [open, historyLoaded, positionKey]);
+
+  useLayoutEffect(() => {
+    if (followLatest.current && bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
   }, [messages]);
 
   useEffect(() => {
@@ -377,8 +507,11 @@ export default function ChatPanel({
   }, [ai.model, ai.provider, ai.apiKey, ai.baseUrl, ai.useCorsProxy, ai.credentials]);
 
   useEffect(() => {
-    setMessages([initMsg]);
-    lastInjectedImage.current = null;
+    setMessages(previous => {
+      const localized = [initMsg, ...previous.slice(1)];
+      if (displayedMessages.current === previous) displayedMessages.current = localized;
+      return localized;
+    });
   }, [lang]);
 
   const onFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -397,46 +530,34 @@ export default function ChatPanel({
     setBusy(false);
   }, []);
 
-  const executeScript = async () => {
-    if (!scriptDraft.trim() || abortControllerRef.current) return;
-    const code = scriptDraft;
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-    setBusy(true);
-    let result: unknown;
-    try {
-      result = await runCodeMode(code, items, catalogue, controller.signal);
-    } catch (error) {
-      result = { error: error instanceof Error ? error.message : String(error) };
-    } finally {
-      if (abortControllerRef.current === controller) {
-        abortControllerRef.current = null;
-        setBusy(false);
-      }
-    }
-    if (!controller.signal.aborted) {
-      setMessages(previous => [...previous, {
-        role: 'assistant', tools: [{ name: 'execute_script', args: { code }, result }],
-      }]);
-    }
-  };
-
-  const send = useCallback(async (txt: string, attachedImg?: string | null) => {
+  const send = useCallback(async (txt: string, attachedImg?: string | null, replayIndex?: number) => {
     const finalTxt = txt.trim();
-    if ((!finalTxt && !attachedImg) || abortControllerRef.current) return;
+    if (!historyLoaded || historyAction.current || (!finalTxt && !attachedImg) || abortControllerRef.current) return;
     const fullPlanGeneration = isFullPlanGenerationRequest(finalTxt);
 
-    const userMsg: Message = { role: 'user', content: finalTxt || (makeT(lang)("[Image attached]")) };
-    const historyMsgs = [...messages, userMsg];
+    const previousMessages = replayIndex === undefined ? messages : messages.slice(0, replayIndex);
+    const userMsg: Message = {
+      role: 'user',
+      content: finalTxt || makeT(lang)("[Image attached]"),
+      attachment: attachedImg || undefined,
+    };
+    const historyMsgs = [...previousMessages, userMsg];
 
     const controller = new AbortController();
     abortControllerRef.current = controller;
     setBusy(true);
+    followLatest.current = true;
+    setMessages([...historyMsgs, { role: 'assistant', content: '' }]);
+    saveHistory(historyMsgs);
+    if (replayIndex === undefined) {
+      setInput('');
+      setAttachment(null);
+    }
     try {
       // 0. Inject plan image once per conversation:
       //    - always on first user message if a plan image exists (AI needs context)
       //    - on subsequent messages only when prompt explicitly references the image/plan
-      const isFirstUserMsg = messages.length === 1;
+      const isFirstUserMsg = !previousMessages.some(message => message.role === 'user');
       const storeyForPlan = items[focusStorey] as any;
       const hasPlanImage = !!(storeyForPlan?.type === 'Storey' && storeyForPlan.geom?.plan?.url);
       const needsPlanImage = !attachedImg && !lastInjectedImage.current && hasPlanImage && (
@@ -446,13 +567,14 @@ export default function ChatPanel({
       if (needsPlanImage) {
         try {
           const imgResult = await executeTool('get_storey_plan_image', {}, executeToolWithValidation, items, focusStorey, addItem, updateItem, deleteItems, injectIfc);
-          if (imgResult && typeof imgResult === 'object' && 'image_url' in imgResult) {
+          if (!controller.signal.aborted && imgResult && typeof imgResult === 'object' && 'image_url' in imgResult) {
             attachedImg = (imgResult as any).image_url;
             lastInjectedImage.current = attachedImg;
           }
         } catch {}
       }
 
+      controller.signal.throwIfAborted();
       // 1. Intent detection (skip if prompt references the plan — let LLM analyze the image)
       const context = { finalTxt, items, focusStorey, lang, selection, view2d };
       const intent = needsPlanImage ? null : await conversationIntent(context, controller.signal);
@@ -463,6 +585,7 @@ export default function ChatPanel({
       if (intent) {
         const result = await executeTool(intent.name, intent.args, executeToolWithValidation, items, focusStorey, addItem, updateItem, deleteItems, injectIfc);
 
+        controller.signal.throwIfAborted();
         let isRedundantImage = false;
         if (intent.name === 'get_storey_plan_image' && result && typeof result === 'object' && 'image_url' in result) {
           const url = (result as any).image_url;
@@ -487,19 +610,19 @@ export default function ChatPanel({
 
       if (attachedImg) lastInjectedImage.current = attachedImg;
 
-      // 2. Add user message + empty assistant placeholder in one batch
-      setMessages(m => [...m, userMsg, {
+      setMessages(current => [...current.slice(0, -1), {
         role: 'assistant',
         content: fullPlanGeneration && toolCalls[0]?.name === 'get_storey_plan_image'
           ? (makeT(lang)("Plan loaded. Starting full structured extraction in steps."))
           : '',
         tools: toolCalls.length > 0 ? toolCalls : undefined,
       }]);
-      setInput('');
-      setAttachment(null);
 
       // Relay server turns; confirmations and captures require the editor.
-      let turn: ConversationTurn | null = { messages: historyMsgs, round: 0 };
+      let turn: ConversationTurn | null = {
+        messages: historyMsgs.map(({ attachment: _attachment, ...message }) => message),
+        round: 0,
+      };
       let receipts: string[] | undefined;
       while (turn) {
         controller.signal.throwIfAborted();
@@ -616,16 +739,25 @@ export default function ChatPanel({
     } finally {
       if (abortControllerRef.current === controller) { abortControllerRef.current = null; setBusy(false); }
     }
-  }, [messages, ai, items, catalogue, focusStorey, lang, selection, addItem, updateItem, deleteItems, injectIfc, setSelection, view2d, executeToolWithValidation]);
+  }, [historyLoaded, saveHistory, messages, ai, items, catalogue, focusStorey, lang, selection, addItem, updateItem, deleteItems, injectIfc, setSelection, view2d, executeToolWithValidation]);
 
   useEffect(() => {
-    if (chatPrompt && !busy) {
+    if (chatPrompt && !busy && !changingHistory && historyLoaded) {
       send(chatPrompt.text, chatPrompt.image);
       if (clearChatPrompt) clearChatPrompt();
     }
-  }, [chatPrompt, busy, send, clearChatPrompt]);
+  }, [chatPrompt, busy, changingHistory, historyLoaded, send, clearChatPrompt]);
 
   if (!open) return null;
+  if (!historyLoaded) return <div className="chat-panel">
+    <div role="status">{historyError
+      ? (fr ? 'Impossible de charger l’historique.' : 'Could not load chat history.')
+      : (fr ? 'Chargement de l’historique…' : 'Loading chat history…')}</div>
+    {historyError && <button onClick={() => { setHistoryError(false); setLoadAttempt(attempt => attempt + 1); }}>
+      {fr ? 'Réessayer' : 'Retry'}
+    </button>}
+    <button onClick={onClose}>{fr ? 'Fermer' : 'Close'}</button>
+  </div>;
 
   const actionGroups = lang === 'fr' ? [
     {
@@ -727,16 +859,67 @@ export default function ChatPanel({
           </div>
         </div>
         <div className="actions">
-          <button className="icon-btn" onClick={() => { setMessages([initMsg]); lastInjectedImage.current = null; }} title={makeT(lang)("New conversation")}>
-            <svg width="13" height="13" viewBox="0 0 20 20"><path d="M4 10a6 6 0 116 6" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="M2 6v4h4M10 7v3l2 2" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" /></svg>
+          <button className="icon-btn" disabled={busy || changingHistory}
+            aria-label={fr ? 'Nouvelle conversation' : 'New conversation'}
+            title={fr ? 'Nouvelle conversation' : 'New conversation'} onClick={() => void changeHistory(null)}>
+            <Plus size={16} aria-hidden="true" />
           </button>
-          <button className="icon-btn" onClick={onClose}>
+          <button className="icon-btn" aria-expanded={showHistory}
+            aria-label={fr ? 'Historique' : 'History'} title={fr ? 'Historique' : 'History'}
+            onClick={() => setShowHistory(value => !value)}>
+            <History size={16} aria-hidden="true" />
+          </button>
+          <button className="icon-btn" aria-label={fr ? 'Fermer le chat' : 'Close chat'} onClick={onClose}>
             <svg width="13" height="13" viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
           </button>
         </div>
       </div>
 
-      <div className="chat-body" ref={bodyRef}>
+      {historyError && <div role="alert">
+        {fr ? 'Impossible d’enregistrer l’historique.' : 'Could not save chat history.'}{' '}
+        <button disabled={changingHistory} onClick={() => void persistHistory(latestHistory.current)}>
+          {fr ? 'Réessayer' : 'Retry'}
+        </button>
+      </div>}
+      {showHistory && <section className="chat-history" aria-label={fr ? 'Historique' : 'History'}>
+        <div className="chat-history-heading">
+          <h3>{fr ? 'Conversations du projet' : 'Project conversations'}</h3>
+          {history.conversations.length > 0 && <button className="chat-history-clear" disabled={busy || changingHistory} onClick={() => {
+            if (window.confirm(fr ? 'Supprimer définitivement toutes les conversations de ce projet ?'
+              : 'Permanently delete all conversations for this project?')) void changeHistory(null, 'all');
+          }}>{fr ? 'Tout supprimer' : 'Delete all'}</button>}
+        </div>
+        {history.conversations.length === 0 && <p>{fr ? 'Aucune conversation.' : 'No conversations yet.'}</p>}
+        {history.conversations.map(conversation => {
+          const title = conversation.messages.find(message => message.role === 'user')?.content?.trim().slice(0, 80)
+            || (fr ? 'Conversation IA' : 'AI conversation');
+          return <div className="chat-history-row" key={conversation.id}>
+            <button className="chat-history-thread" disabled={busy || changingHistory} title={title}
+              aria-current={history.currentId === conversation.id} onClick={() => void changeHistory(conversation.id)}>
+              <MessageSquare size={14} aria-hidden="true" />
+              <span>{title}</span>
+            </button>
+            <button className="icon-btn chat-history-delete" disabled={busy || changingHistory}
+              title={fr ? 'Supprimer' : 'Delete'} aria-label={`${fr ? 'Supprimer' : 'Delete'} ${title}`}
+              onClick={() => {
+                if (window.confirm(fr ? 'Supprimer définitivement cette conversation ?' : 'Permanently delete this conversation?')) {
+                  void changeHistory(history.currentId === conversation.id ? null : history.currentId, conversation.id);
+                }
+              }}><Trash2 size={14} aria-hidden="true" /></button>
+          </div>;
+        })}
+      </section>}
+
+      <div
+        className="chat-body"
+        ref={bodyRef}
+        onScroll={({ currentTarget }) => {
+          followLatest.current = currentTarget.scrollHeight - currentTarget.clientHeight - currentTarget.scrollTop <= 24;
+          try {
+            localStorage.setItem(positionKey, followLatest.current ? 'bottom' : String(currentTarget.scrollTop));
+          } catch {}
+        }}
+      >
         {messages.map((m, i) => {
           if (m.role === 'assistant' && m.tools?.length) {
             const allTools = m.tools;
@@ -861,7 +1044,8 @@ export default function ChatPanel({
                         <span>{makeT(lang)("Edit")}</span>
                       </button>
                       <button
-                        onClick={() => send(m.content)}
+                        disabled={busy}
+                        onClick={() => send(m.content ?? '', m.attachment, i)}
                         title={makeT(lang)("Re-run this request")}
                         style={{ background: 'none', border: 'none', cursor: 'pointer', opacity: 0.65, fontSize: 10, padding: '2px 4px', color: 'inherit', display: 'flex', alignItems: 'center', gap: 3, transition: 'opacity 0.2s' }}
                         onMouseEnter={(e) => e.currentTarget.style.opacity = '1'}
@@ -1005,27 +1189,19 @@ export default function ChatPanel({
             <span className="ctx-chip">@{selection.length} {t('selected')}</span>
           )}
           <textarea
-            placeholder={scriptMode ? 'return callTool("list_spatial_structure");' : makeT(lang)("Describe what you want…")}
-            aria-label={scriptMode ? 'JavaScript' : makeT(lang)("Describe what you want…")}
-            value={scriptMode ? scriptDraft : input}
-            onChange={(e) => (scriptMode ? setScriptDraft : setInput)(e.target.value)}
+            placeholder={makeT(lang)("Describe what you want…")}
+            aria-label={makeT(lang)("Describe what you want…")}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
-              if (!scriptMode && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(input, attachment); }
+              if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(input, attachment); }
             }}
             rows={2}
           />
-          {scriptMode && <details>
-            <summary>{lang === 'fr' ? 'Outils disponibles' : 'Available tools'}</summary>
-            <code>{CODE_MODE_TOOLS.join(', ')}</code>
-          </details>}
           <div className="row">
-            <button className="btn" aria-pressed={scriptMode} disabled={busy} onClick={() => { setScriptMode(value => !value); setShowActionsMenu(false); }}>
-              JavaScript
-            </button>
             <input type="file" ref={fileRef} style={{ display: 'none' }} accept="image/*" onChange={onFileChange} />
             <button
               className="icon-btn"
-              disabled={scriptMode}
               onClick={() => fileRef.current?.click()}
               title={makeT(lang)("Attach image")}
               style={{ padding: 4, opacity: 0.7 }}>
@@ -1034,7 +1210,6 @@ export default function ChatPanel({
 
             <button
               className="icon-btn text-accent"
-              disabled={scriptMode}
               onClick={() => setShowActionsMenu(!showActionsMenu)}
               title={makeT(lang)("AI Quick Actions")}
               style={{
@@ -1052,10 +1227,6 @@ export default function ChatPanel({
               <button className="btn stop-btn" onClick={stop} style={{ background: 'oklch(0.6 0.18 25)', color: 'white', borderColor: 'oklch(0.6 0.18 25)' }}>
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
                 {makeT(lang)("Stop")}
-              </button>
-            ) : scriptMode ? (
-              <button className="btn primary send" disabled={!scriptDraft.trim()} onClick={executeScript}>
-                {lang === 'fr' ? 'Exécuter' : 'Run'}
               </button>
             ) : (
               <button className="btn primary send" disabled={(!input.trim() && !attachment)} onClick={() => send(input, attachment)}>

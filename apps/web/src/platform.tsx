@@ -14,6 +14,7 @@ import { WEB_PROJECT_LIMIT } from '@skaitch/core/lib/projectLimit';
 import LoginPage from './components/auth/LoginPage';
 import SettingsModal from './components/modals/SettingsModal';
 import ChatPanel from './components/modals/ChatPanel';
+import { firestoreChatHistoryStore } from './lib/chatHistoryStore';
 
 function useWebAccount() {
   const { user, logout } = useAuth();
@@ -44,6 +45,12 @@ function useWebAssistant(context: AssistantContext) {
   }, ai.mcpEnabled && mcpSettingsReady);
 }
 
+function WebChat({ accountId, projectId, ...props }: Parameters<SkaitchPlatform['renderChat']>[0]) {
+  const historyStore = useMemo(() => accountId && projectId
+    ? firestoreChatHistoryStore(accountId, projectId) : undefined, [accountId, projectId]);
+  return <ChatPanel {...props} historyStore={historyStore} />;
+}
+
 /** The web app: Firebase accounts, Firestore projects, server-side AI vault and cloud MCP. */
 export const webPlatform: SkaitchPlatform = {
   useAccount: useWebAccount,
@@ -54,7 +61,7 @@ export const webPlatform: SkaitchPlatform = {
   projectLimit: WEB_PROJECT_LIMIT,
   useAssistant: useWebAssistant,
   renderSettings: ({ accountId, ...props }) => <SettingsModal {...props} uid={accountId} />,
-  renderChat: props => <ChatPanel {...props} />,
+  renderChat: props => <WebChat {...props} />,
   aiSettings: {
     load(saved) {
       try { captureLegacyAi(saved); }

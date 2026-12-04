@@ -68,6 +68,9 @@ export interface SettingsSlotProps {
 }
 
 export interface ChatSlotProps {
+  accountId: string | null;
+  projectId: string | null;
+  storageKey: string;
   catalogue: ElementDef[];
   open: boolean;
   onClose: () => void;

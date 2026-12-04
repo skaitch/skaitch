@@ -79,6 +79,12 @@ Account that requested at least one operation during the period considered.
 **Code Mode** (mode script du chat):
 Capability of the built-in chat in skAItch Desktop and skAItch Online to run a script written by the assistant or the user. A script can combine multiple tool calls in one chat turn and has read-only access to the open project, across all its storeys.
 
+**Current conversation** (conversation en cours):
+The conversation selected in a project's built-in AI chat. Starting a new conversation or resuming one from the history makes it current. The chat resumes the current conversation automatically when reopened or refreshed.
+
+**Conversation history** (historique des conversations):
+The saved AI conversations associated with a single project.
+
 ## Survey
 
 **Survey** (relevé):
