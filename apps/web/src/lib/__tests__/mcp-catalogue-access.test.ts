@@ -23,7 +23,7 @@ vi.mock('react', async () => ({
 vi.mock('../firebase', () => ({ db: {} }));
 import { useMcpBridge } from '../../hooks/useMcpBridge';
 
-it.each([true, false])('makes the real catalogue available through legacy read tools (plan=%s)', async hasPlan => {
+it.each([true, false])('keeps the floor plan light and reads the real catalogue by type (plan=%s)', async hasPlan => {
   const custom = { ...BUILTIN_CATALOGUE[0], id: 'project-door', source: 'project' as const };
   const catalogue = [...BUILTIN_CATALOGUE, custom];
   const { execute } = useMcpBridge({
@@ -33,12 +33,14 @@ it.each([true, false])('makes the real catalogue available through legacy read t
   }, false);
   const plan = await execute('get_storey_floorplan', { storey_id: 's' }) as any;
   const scene = await execute('get_ifc_scene_overview', {}) as any;
-  for (const result of [plan, scene]) {
-    expect(result.catalogue).toEqual(catalogue);
-    for (const id of ['door-garage-tilt-up', 'sdb-wc', 'sdb-vasque', 'sdb-douche', 'sdb-chauffe-eau', 'project-door']) {
-      expect(result.catalogue.find((d: any) => d.id === id)?.defaults.width).toBeGreaterThan(0);
-    }
+  expect(plan.hasPlan).toBe(hasPlan);
+  expect(plan).not.toHaveProperty('catalogue');
+  for (const type of ['Door', 'Window', 'Furniture']) {
+    const models = await execute('get_catalogue_by_type', { type });
+    expect(models).toEqual(catalogue.filter(def => def.type === type));
   }
+  expect(await execute('get_catalogue_by_type', { type: 'Wall' })).toHaveProperty('error');
+  expect(scene.catalogue).toEqual(catalogue);
   expect(plan.calibration_help.generation_guidance).toBe(GENERATION_GUIDE);
   expect(scene.generation_guidance).toBe(GENERATION_GUIDE);
 });

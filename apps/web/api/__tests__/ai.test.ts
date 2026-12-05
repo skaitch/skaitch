@@ -184,6 +184,26 @@ it('scopes public preference reads and writes to the authenticated account', asy
 });
 
 const conversation = { items: {}, focusStorey: 's', lang: 'fr', selection: [], finalTxt: 'Ajoute un mur' };
+it('prepares local conversations with selection and on-demand geometry instead of a storey dump', async () => {
+  const walls = Object.fromEntries(Array.from({ length: 300 }, (_, i) => [
+    `wall-${i}`, { id: `wall-${i}`, type: 'Wall', parentId: 's', geom: { x1: 0, y1: i, x2: 20, y2: i, thickness: 0.2, height: 2.8 } },
+  ]));
+  const context = {
+    ...conversation,
+    items: { s: { id: 's', type: 'Storey', name: 'RDC', geom: {} }, ...walls },
+    selection: ['wall-0'],
+  };
+  const messages = [{ role: 'user', content: conversation.finalTxt }];
+  const prepared = await call('conversation-prepare', { context, messages, receipts: ['get_element_properties: ok'] });
+  expect(prepared.status).toBe(200);
+  expect(prepared.data.system).toContain('Active storey: s');
+  expect(prepared.data.system).toContain('wall-0');
+  expect(prepared.data.system).toContain('get_element_properties');
+  expect(prepared.data.system).not.toContain('wall-299');
+  expect(prepared.data.system).not.toContain('GEOMETRY ANCHORS');
+  expect(prepared.data.messages).toEqual([...messages, { role: 'user', content: '[Tool results]\nget_element_properties: ok' }]);
+});
+
 it('builds the prompt and schedules conversation rounds on the server', async () => {
   vi.mocked(upstreamFetch).mockResolvedValueOnce(stream({ choices: [{ delta: { content: '{"tool_calls":[{"name":"create_wall","args":{"height":2.8}}]}' } }] }));
   const first = await call('chat', { ai, context: conversation, round: 0, messages: [{ role: 'user', content: conversation.finalTxt }] });

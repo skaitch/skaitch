@@ -11,6 +11,14 @@ import { renderSheetSvg, sheetLayout, sheetLayoutIssues } from '../drawing/sheet
 export function readMcpModel(name: string, args: Record<string, unknown>, items: ItemsMap, catalogue: ElementDef[]) {
   const resolveId = (id: string) => items[id] ?? Object.values(items).find(i => i.GlobalId === id);
   switch (name) {
+      case 'get_catalogue_by_type': {
+        const { type } = args;
+        if (type !== 'Door' && type !== 'Window' && type !== 'Furniture') {
+          return { error: 'type must be Door, Window or Furniture.' };
+        }
+        return catalogue.filter(def => def.type === type);
+      }
+
       case 'list_object_types': {
         return catalogue.filter(def => def.type === 'Furniture');
       }
@@ -62,7 +70,6 @@ export function readMcpModel(name: string, args: Record<string, unknown>, items:
             storey_id,
             name: storey.name || storey.Name,
             hasPlan: false,
-            catalogue: catalogue,
             calibration_help: { generation_guidance: GENERATION_GUIDE },
             message: "No floorplan image has been uploaded or calibrated for this storey."
           };
@@ -71,7 +78,6 @@ export function readMcpModel(name: string, args: Record<string, unknown>, items:
           storey_id,
           name: storey.name || storey.Name,
           hasPlan: true,
-          catalogue: catalogue,
           plan: {
             ...(plan.kind === 'vector' && plan.vector ? {
               kind: 'vector',

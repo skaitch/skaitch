@@ -229,9 +229,9 @@ configuration and a skill for that connection.
   Codex plugin settings. The Web MCP server requires OAuth authorization for
   access to your projects.
 - **`skaitch-desktop`** (from **Settings → MCP server** in the desktop app):
-  extract the ZIP and [install it from a local Codex marketplace](https://developers.openai.com/plugins/build/plugins#install-a-local-plugin-manually).
-  No sign-in is needed, but keep skAItch Desktop open on the same machine. The
-  archive contains its secret MCP URL, so keep it private.
+  see the illustrated installation guide in [English](docs/installer-plugin-skaitch-desktop.en.md)
+  or [French](docs/installer-plugin-skaitch-desktop.md).
+  Keep SkAItch Desktop open on the same machine and keep the ZIP private.
 
 You can also install the web plugin from this repository's local catalogue
 (`codex plugin marketplace add .` then `codex plugin add skaitch-web@skaitch-local`),

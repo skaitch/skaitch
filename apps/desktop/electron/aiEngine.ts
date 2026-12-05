@@ -73,10 +73,11 @@ export async function chat(input: unknown, deps: AiEngineDeps, onChunk: (chunk: 
   const ai = await withKey(data.ai, deps, true);
   if (!Number.isInteger(data.round) || data.round < 0 || data.round >= MAX_ROUNDS) throw new InputError('Limite de conversation atteinte.');
   if (data.image != null && (typeof data.image !== 'string' || !/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=\r\n]+$/.test(data.image))) throw new InputError('Image IA invalide.');
-  const system = buildConversationPrompt(conversationContext(data.context));
+  const local = localAiEndpoint(ai.provider, ai.baseUrl);
+  const system = buildConversationPrompt(conversationContext(data.context), local);
   const messages = conversationMessages(validateMessages(data.messages), data.receipts);
   const vision = typeof data.vision === 'boolean' ? data.vision : undefined;
-  const answer: AiResult = localAiEndpoint(ai.provider, ai.baseUrl)
+  const answer: AiResult = local
     ? await (deps.localLlm ?? localLlm)(messages, ai, system, data.image, onChunk, signal, vision)
     : await (deps.fetchLLM ?? fetchLLM)(messages, ai, system, data.image, onChunk, signal, vision);
   return finishConversation(answer, messages, data.round);

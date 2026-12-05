@@ -10,10 +10,10 @@ const items = {
 const toWorld = (u: number, v: number, c: { x: number; y: number; scale: number; h: number }) => [c.x + u * c.scale, c.y + (c.h - v) * c.scale];
 
 it('derives the attached copy from the stored plan only', () => {
-  expect(mcpPlanImageSize(plan)).toEqual({ w: MCP_PLAN_MAX_SIDE, h: 784 });
+  expect(mcpPlanImageSize(plan)).toEqual({ w: MCP_PLAN_MAX_SIDE, h: 1024 });
   expect(mcpPlanImageSize({ w: 800, h: 600 })).toEqual({ w: 800, h: 600 });
   const image = mcpPlanImageCalibration(plan);
-  expect(image).toMatchObject({ w: 1568, h: 784, x: 2, y: -3, rotation: 0 });
+  expect(image).toMatchObject({ w: 2048, h: 1024, x: 2, y: -3, rotation: 0 });
   expect(image.scale * image.w).toBeCloseTo(plan.scale * plan.w);
   // The same physical point, measured on either image, lands on the same world coordinates.
   const ratio = image.w / plan.w;

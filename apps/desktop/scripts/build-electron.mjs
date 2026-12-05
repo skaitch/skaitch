@@ -1,6 +1,7 @@
 // Bundles the Electron main process (ESM) and preload (CommonJS) into dist/electron.
 import { build } from 'esbuild';
 import { copyFileSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const common = { bundle: true, platform: 'node', target: 'node22', sourcemap: true, conditions: ['@skaitch/source'], logLevel: 'warning' };
@@ -8,6 +9,17 @@ const common = { bundle: true, platform: 'node', target: 'node22', sourcemap: tr
 await build({
   ...common,
   entryPoints: ['electron/main.ts'],
+  plugins: [{
+    name: 'raw-plugin-assets',
+    setup(build) {
+      build.onResolve({ filter: /\?raw$/ }, args => ({
+        path: resolve(args.resolveDir, args.path.slice(0, -4)), namespace: 'raw-plugin-assets',
+      }));
+      build.onLoad({ filter: /.*/, namespace: 'raw-plugin-assets' }, args => ({
+        contents: readFileSync(args.path, 'utf8'), loader: 'text',
+      }));
+    },
+  }],
   outfile: 'dist/electron/main.js',
   format: 'esm',
   // web-ifc stays a real dependency: the engine resolves its Node WASM next to the package.

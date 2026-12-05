@@ -44,4 +44,4 @@ export type McpModelChange =
   | { kind: 'focus'; id: string };
 export interface McpModelResponse { result: unknown; changes: McpModelChange[] }
 
-export const MCP_READ_TOOLS: readonly string[] = ['list_object_types', 'list_opening_types', 'list_spatial_structure', 'get_storey_floorplan', 'get_background_geometry', 'get_ifc_scene_overview', 'list_ifc_entities', 'get_element_properties', 'get_survey', 'get_survey_photo', 'export_ifc', 'measure_distance', 'export_sheet'];
+export const MCP_READ_TOOLS: readonly string[] = ['get_catalogue_by_type', 'list_object_types', 'list_opening_types', 'list_spatial_structure', 'get_storey_floorplan', 'get_background_geometry', 'get_ifc_scene_overview', 'list_ifc_entities', 'get_element_properties', 'get_survey', 'get_survey_photo', 'export_ifc', 'measure_distance', 'export_sheet'];

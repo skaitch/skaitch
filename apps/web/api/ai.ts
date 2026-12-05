@@ -64,7 +64,7 @@ export default withUsage('ai', async function handler(req: any, res: any, usage)
       } else {
         const context = conversationContext(data.context);
         if (operation === 'conversation-intent') result = parseIntent(context.finalTxt, context.items, context.focusStorey, context.lang, context.selection);
-        else if (operation === 'conversation-prepare') result = { system: buildConversationPrompt(context), messages: conversationMessages(data.messages, data.receipts) };
+        else if (operation === 'conversation-prepare') result = { system: buildConversationPrompt(context, true), messages: conversationMessages(data.messages, data.receipts) };
         else {
           if (typeof data.name !== 'string' || !Array.isArray(data.remaining) || data.remaining.length > 1000 || data.remaining.some((tool: any) => !tool || typeof tool.name !== 'string' || !tool.input || typeof tool.input !== 'object')) throw new InputError('Lot IA invalide.');
           propagateModifications(data.name, record(data.args), record(data.geom), data.remaining, context.items, context.focusStorey);

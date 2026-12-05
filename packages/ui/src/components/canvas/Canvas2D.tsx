@@ -1878,7 +1878,6 @@ export default function Canvas2D({
                 stroke={sel ? 'var(--accent)' : hov ? 'var(--ink-3)' : 'var(--border-strong)'}
                 strokeWidth={sel ? 2 : 1}
                 strokeDasharray="4 2"
-                onClick={(e) => { e.stopPropagation(); toggleSelection(it.id, e.shiftKey); }}
               />
               <text x={tx} y={ty}
                 fontSize="9" fontWeight="700" fill="var(--ink-3)" fontFamily="var(--font-mono)" pointerEvents="none"

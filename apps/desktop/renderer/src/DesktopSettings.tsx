@@ -91,7 +91,7 @@ export default function DesktopSettings(props: SettingsSlotProps) {
         <div className="desktop-settings-section">
           <label className="desktop-settings-row"><span>URL</span><input className="mono" readOnly value={url} onFocus={event => event.target.select()} /></label>
           <Snippet title="Claude Code" code={`claude mcp add --transport http skaitch-desktop ${url}`} copyLabel={copy} copiedLabel={copied} />
-          <Snippet title="ChatGPT desktop / Codex (~/.codex/config.toml)"
+          <Snippet title="Codex (~/.codex/config.toml)"
             code={`[mcp_servers.skaitch-desktop]\nurl = "${url}"\ntool_timeout_sec = 130`} copyLabel={copy} copiedLabel={copied} />
           <Snippet title="Claude Desktop (claude_desktop_config.json)"
             code={JSON.stringify({ mcpServers: { 'skaitch-desktop': { command: 'npx', args: ['-y', 'mcp-remote', url] } } }, null, 2)} copyLabel={copy} copiedLabel={copied} />

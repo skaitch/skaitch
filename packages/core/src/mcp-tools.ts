@@ -12,7 +12,7 @@ const STAIR_ARRIVAL = {
   required: ['point'],
 };
 const furnitureProperties = {
-  catalogue_id: { type: 'string', description: 'Furniture model ID from the catalogue returned by get_storey_floorplan/get_ifc_scene_overview, or list_object_types; applies defaults before overrides.' },
+  catalogue_id: { type: 'string', description: 'Furniture model ID from get_catalogue_by_type (Furniture); applies defaults before overrides.' },
   point: { oneOf: [
     { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
     { type: 'string' },
@@ -157,7 +157,7 @@ export const TOOLS = [
   },
   {
     name: 'get_storey_floorplan',
-    description: 'Get the floor plan image, calibration, generation guidance and the full available element catalogue (models, defaults and orientations). The catalogue is included even if catalogue-list tools are unavailable in the client. The attached image may be downscaled: its calibration is returned as image; for pixels measured on it pass coordinates_in_pixels: true with pixel_space: "image".',
+    description: 'Get the floor plan image, calibration, markers and generation guidance. Use get_catalogue_by_type for catalogue entries. The attached image may be downscaled: its calibration is returned as image; for pixels measured on it pass coordinates_in_pixels: true with pixel_space: "image".',
     inputSchema: {
       type: 'object',
       properties: {
@@ -307,19 +307,24 @@ export const TOOLS = [
     },
   },
   {
+    name: 'get_catalogue_by_type',
+    description: 'List catalogue entries for one typology with their IDs, dimensions, defaults and orientations. Includes built-in, personal and project entries. Pass the selected ID as catalogue_id.',
+    inputSchema: { type: 'object', properties: { type: { type: 'string', enum: ['Door', 'Window', 'Furniture'] } }, required: ['type'] },
+  },
+  {
     name: 'list_opening_types',
     description: 'List available door and window catalogue types. Pass an id as catalogue_id when creating or updating an opening.',
     inputSchema: { type: 'object', properties: { type: { type: 'string', enum: ['Door', 'Window'] } } },
   },
   {
     name: 'create_door',
-    description: 'Before generation, call get_storey_floorplan and follow calibration_help.generation_guidance. Read the host wall endpoints. Specify measured hinge_point and opening_towards; position, when supplied, is the opening CENTRE fraction, not the hinge. Select the type from the returned floorplan/scene catalogue; list_opening_types is optional. Verify the result against the measured references.',
+    description: 'Before generation, call get_storey_floorplan and follow calibration_help.generation_guidance. Read the host wall endpoints. Specify measured hinge_point and opening_towards; position, when supplied, is the opening CENTRE fraction, not the hinge. Select the type with get_catalogue_by_type (Door). Verify the result against the measured references.',
     inputSchema: {
       type: 'object',
       properties: {
         hinge_point: { oneOf: [{ type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 }, { type: 'string' }], description: 'World point or marker at the hinge jamb. Prefer this over ambiguous left/right.' },
         opening_towards: { oneOf: [{ type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 }, { type: 'string' }], description: 'World point or marker on the side the leaf opens toward, independent of wall drawing direction.' },
-        catalogue_id: { type: 'string', description: 'Type ID from the floorplan/scene catalogue, or list_opening_types' },
+        catalogue_id: { type: 'string', description: 'Type ID from get_catalogue_by_type or list_opening_types' },
         swing: { type: 'string', enum: ['left', 'right'], description: 'left=hinge toward wall start, right=hinge toward wall end; not viewer-relative' },
         side: { type: 'number', enum: [1, -1], description: '1=left normal (-dy,dx), -1=opposite normal; prefer opening_towards for a physical location' },
         wall_id:        { type: 'string', description: 'Host wall ID or GlobalId' },
@@ -334,13 +339,13 @@ export const TOOLS = [
   },
   {
     name: 'create_window',
-    description: 'Read get_storey_floorplan generation guidance and the host wall endpoints first. Measure the opening centre, width and sill; select a catalogue_id from the floorplan/scene catalogue. Do not guess its position from the room name.',
+    description: 'Read get_storey_floorplan generation guidance and the host wall endpoints first. Measure the opening centre, width and sill; select a catalogue_id with get_catalogue_by_type (Window). Do not guess its position from the room name.',
     inputSchema: {
       type: 'object',
       properties: {
         hinge_point: { oneOf: [{ type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 }, { type: 'string' }], description: 'World point or marker at the hinge jamb. Prefer this over ambiguous left/right.' },
         opening_towards: { oneOf: [{ type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 }, { type: 'string' }], description: 'World point or marker on the side the leaf opens toward, independent of wall drawing direction.' },
-        catalogue_id: { type: 'string', description: 'Type ID from the floorplan/scene catalogue, or list_opening_types' },
+        catalogue_id: { type: 'string', description: 'Type ID from get_catalogue_by_type or list_opening_types' },
         operation_type: { type: 'string' },
         swing: { type: 'string', enum: ['left', 'right'], description: 'left=hinge toward wall start, right=hinge toward wall end; not viewer-relative' },
         side: { type: 'number', enum: [1, -1], description: '1=left normal (-dy,dx), -1=opposite normal; prefer opening_towards for a physical location' },
@@ -459,7 +464,7 @@ export const TOOLS = [
       height: { type: 'number', exclusiveMinimum: 0 }, sill_height: { type: 'number', minimum: 0 },
       hinge_point: { oneOf: [{ type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 }, { type: 'string' }] },
       opening_towards: { oneOf: [{ type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 }, { type: 'string' }] },
-      catalogue_id: { type: 'string', description: 'Type ID from the floorplan/scene catalogue, or list_opening_types' },
+      catalogue_id: { type: 'string', description: 'Type ID from get_catalogue_by_type or list_opening_types' },
       operation_type: { type: 'string' }, name: { type: 'string' },
     }, required: ['id'] },
   },
@@ -470,7 +475,7 @@ export const TOOLS = [
   },
   {
     name: 'create_furniture',
-    description: 'Follow get_storey_floorplan calibration_help.generation_guidance BEFORE creation. Use the catalogue included in get_storey_floorplan/get_ifc_scene_overview (list_object_types is optional); use a real catalogue_id and its local width/depth. Place the measured centre with anchor=center, or the rear attachment with anchor=back on the inner wall face. Use facing_point for the visible front, not a guessed rotation. Check all rotated footprint corners fit inside the target room. Dimensions are metres; an image top-left is NOT a world lower-left.',
+    description: 'Follow get_storey_floorplan calibration_help.generation_guidance BEFORE creation. Use get_catalogue_by_type (Furniture) to select a catalogue_id and its local width/depth. Place the measured centre with anchor=center, or the rear attachment with anchor=back on the inner wall face. Use facing_point for the visible front, not a guessed rotation. Check all rotated footprint corners fit inside the target room. Dimensions are metres; an image top-left is NOT a world lower-left.',
     inputSchema: { type: 'object', properties: { ...furnitureProperties, storey_id: { type: 'string' } }, required: ['point'] },
   },
   {

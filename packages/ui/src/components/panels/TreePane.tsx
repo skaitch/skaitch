@@ -267,6 +267,8 @@ export default function TreePane({
   const [lastSelectedId, setLastSelectedId] = useState<string | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  /** Row the keyboard cursor is on, so Shift+arrows grow the range from its moving end. */
+  const cursorRef = useRef<string | null>(null);
 
   // Auto-expand ancestors and scroll to first selected item whenever selection changes
   useEffect(() => {
@@ -328,7 +330,10 @@ export default function TreePane({
     setExpandedIds({ ...expandedIds, [id]: !isExp(id) });
   };
 
-  const handleSelect = (id: string, e: React.MouseEvent) => {
+  type SelectModifiers = Pick<React.MouseEvent, 'shiftKey' | 'ctrlKey' | 'metaKey'>;
+
+  const handleSelect = (id: string, e: SelectModifiers) => {
+    cursorRef.current = id;
     if (e.shiftKey && lastSelectedId) {
       const nodes = Array.from(rootRef.current?.querySelectorAll('[data-sel-id]') || []);
       const visibleIds = nodes.map(n => n.getAttribute('data-sel-id')).filter(Boolean) as string[];
@@ -360,6 +365,24 @@ export default function TreePane({
     let cur: IfcEntity | undefined = items[id];
     while (cur && cur.type !== 'Storey' && cur.parentId) cur = items[cur.parentId];
     if (cur?.type === 'Storey') setFocusStorey(cur.id);
+  };
+
+  // Up/Down arrows move the selection through the visible rows (Shift extends the range).
+  const onTreeKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    if ((e.target as HTMLElement).closest('input, textarea, [contenteditable]')) return;
+    const scope = activeTab === 'tree' ? treeRef.current : rootRef.current;
+    const ids = Array.from(scope?.querySelectorAll('[data-sel-id]') ?? [])
+      .map(n => n.getAttribute('data-sel-id')).filter(Boolean) as string[];
+    if (ids.length === 0) return;
+    e.preventDefault();
+    e.stopPropagation(); // keep the 2D canvas from nudging the selected element
+    const from = cursorRef.current && selection.includes(cursorRef.current) ? cursorRef.current : selection[selection.length - 1];
+    const current = from ? ids.indexOf(from) : -1;
+    const next = current === -1
+      ? (e.key === 'ArrowDown' ? 0 : ids.length - 1)
+      : Math.max(0, Math.min(ids.length - 1, current + (e.key === 'ArrowDown' ? 1 : -1)));
+    handleSelect(ids[next], { shiftKey: e.shiftKey, ctrlKey: false, metaKey: false });
   };
 
   const addBuilding = (projectId: string, e: React.MouseEvent) => {
@@ -643,7 +666,7 @@ export default function TreePane({
   };
 
   return (
-    <div className="tree-pane" ref={rootRef}>
+    <div className="tree-pane" ref={rootRef} tabIndex={-1} onKeyDown={onTreeKeyDown} style={{ outline: 'none' }}>
       <div className="pane-head">
         <span className="title">{makeT(lang)("Project tree")}</span>
         <div className="actions">

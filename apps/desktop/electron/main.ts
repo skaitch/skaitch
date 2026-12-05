@@ -224,14 +224,16 @@ function startDesktopAi(window: BrowserWindow) {
     running.set(id, controller);
     const started = Date.now();
     const target = aiTarget(data);
+    let firstTextMs: number | undefined;
     try {
       const reply = await chat(data, { keys }, (chunk, thinking) => {
+        if (chunk && !thinking) firstTextMs ??= Date.now() - started;
         if (!window.isDestroyed()) window.webContents.send('ai:chunk', { requestId: id, chunk, thinking });
       }, controller.signal);
       // A round with no tool call and no next turn is where a creation silently ends: record it.
       // Everything the model answered, and each action it asked for (tool name and arguments).
       diagnostics.write('ai.chat', {
-        ...target, ms: Date.now() - started, ok: true,
+        ...target, ms: Date.now() - started, firstTextMs, ok: true,
         text: reply.text ?? '',
         toolUses: (reply.toolUses ?? []).map(use => ({ name: use.name, input: use.input })),
         next: reply.next ? 'continue' : 'end',

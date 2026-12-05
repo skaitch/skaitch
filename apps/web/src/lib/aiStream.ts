@@ -26,9 +26,11 @@ export async function readSSE(res: Response, onEvent: (data: string) => void, se
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '', data: string[] = [];
+  let finished = false;
   const flush = () => {
     if (!data.length) return;
     const event = data.join('\n'); data = [];
+    finished = event === '[DONE]';
     let parsed: any;
     try { parsed = JSON.parse(event); } catch {}
     if (parsed?.error) {
@@ -47,7 +49,10 @@ export async function readSSE(res: Response, onEvent: (data: string) => void, se
       const { done, value } = await reader.read();
       buffer += decoder.decode(value, { stream: !done });
       const lines = buffer.split('\n'); buffer = lines.pop() ?? '';
-      lines.forEach(line);
+      for (const value of lines) {
+        line(value);
+        if (finished) return;
+      }
       if (done) break;
     }
     if (buffer) line(buffer);

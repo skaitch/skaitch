@@ -1,6 +1,6 @@
 import { History, MessageSquare, Plus, Trash2 } from 'lucide-react';
 import { findCredential, localAiEndpoint } from '@skaitch/core/lib/aiCredentialTarget';
-import { detachToolImage } from '@skaitch/core/lib/detachToolImage';
+import { compactChatToolResult, detachToolImage } from '@skaitch/core/lib/detachToolImage';
 import { TOOLS as MCP_TOOLS } from '@skaitch/core/mcp-tools';
 import { fetchConversation, conversationIntent, adjustConversation, discoverModelCapabilities } from '../lib/aiService';
 import { CHAT_SKILLS, searchChatTools, TOOL_HINTS } from '@skaitch/core/ai/tools';
@@ -690,7 +690,7 @@ export default function ChatPanel({
           }
 
           // Images (capture_view, get_storey_floorplan…) travel as real images, not as base64 text.
-          const detached = detachToolImage(result);
+          const detached = detachToolImage(compactChatToolResult(tName, result, lang));
           if (detached.image) toolImage = detached.image;
           toolResultParts.push(`${tName}: ${JSON.stringify(detached.result)}`);
           roundToolResults.push({ name: tName, args: tArgs, result });
@@ -710,7 +710,7 @@ export default function ChatPanel({
         });
 
         turn = res.next;
-        receipts = toolResultParts;
+        receipts = [...new Set(toolResultParts)];
         if (turn) setMessages(m => [...m, { role: 'assistant', content: '' }]);
       }
 

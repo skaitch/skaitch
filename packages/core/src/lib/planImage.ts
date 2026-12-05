@@ -1,5 +1,5 @@
-/** Longest side of the floor plan copy sent to MCP vision clients (models resize to about this anyway). */
-export const MCP_PLAN_MAX_SIDE = 1568;
+/** Longest side of the floor plan copy sent to MCP vision clients. */
+export const MCP_PLAN_MAX_SIDE = 2048;
 
 export interface PlanCalibration { x: number; y: number; scale: number; w: number; h: number; rotation?: number }
 export type PixelSpace = 'plan' | 'image';

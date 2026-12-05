@@ -66,6 +66,16 @@ it('reads multiline SSE, UTF-8 boundaries and final events, and rejects upstream
   await expect(readSSE(new Response('data: {"error":"x"}\n\n'), () => {}, 'sk-123')).rejects.not.toThrow('sk-123');
 });
 
+it('ends an SSE response at DONE even when the provider keeps the body open', async () => {
+  const cancel = vi.fn();
+  const data = new TextEncoder().encode('data: {"text":"Bonjour"}\n\ndata: [DONE]\n\n');
+  const response = new Response(new ReadableStream({ start(controller) { controller.enqueue(data); }, cancel }));
+  const events: string[] = [];
+  await readSSE(response, event => events.push(event));
+  expect(events).toEqual(['{"text":"Bonjour"}', '[DONE]']);
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
 it('turns a failed HTTP response into a short error with the masked reason', async () => {
   const res = new Response(JSON.stringify({ error: { message: 'request (40000 tokens) exceeds the available context size, key=abc' } }), { status: 400 });
   const error = await providerHttpError('IA locale', res, 'abc');

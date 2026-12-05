@@ -1,47 +1,14 @@
 import { strToU8, zipSync } from 'fflate';
-import logo from '../../../../plugins/skaitch-web/assets/skaitch-icon.svg?raw';
-import skill from '../../../../plugins/skaitch-web/skills/skaitch-web-mcp/SKILL.md?raw';
-import mcp from '../../../../plugins/skaitch-web/mcp.json';
-import manifest from '../../../../plugins/skaitch-web/plugin.json';
 import { triggerFileDownload } from './exportFormats';
+import { pluginVariants, skaitchPluginFiles } from './skaitchPluginFiles';
 
 export type CodexPluginTarget = 'web' | 'desktop';
 
-const variants = {
-  web: { name: manifest.name, displayName: manifest.extensions['com.openai'].interface.displayName, description: manifest.description },
-  desktop: { name: 'skaitch-desktop', displayName: 'SkAItch Desktop', description: 'Connect Codex to local skAItch Desktop BIM projects.' },
-} as const;
-
-const desktopSkill = skill
-  .replace('name: skaitch-web-mcp', 'name: skaitch-desktop-mcp')
-  .replace(/## 0\. Context.*?(?=## Pick the mode)/s, `## 0. Context — always first
-
-The \`skaitch-desktop\` server connects through the private URL in Desktop settings. Keep skAItch Desktop open.
-
-1. Run \`list_projects\` to see the local library, then \`select_project\` to open the project in the editor.
-2. Run \`list_spatial_structure\`, then \`select_storey\`. \`execute_script\` is disabled while change confirmation is enabled.
-3. Changes apply directly; Accept or Refuse prompts appear only if change confirmation is enabled in settings.
-
-`);
-
 export function codexPluginArchive(url: string, target: CodexPluginTarget) {
-  const variant = variants[target];
-  const openai = manifest.extensions['com.openai'];
-  return zipSync({
-    'plugin.json': strToU8(JSON.stringify({
-      ...manifest,
-      name: variant.name,
-      version: manifest.version,
-      description: variant.description,
-      extensions: { ...manifest.extensions, 'com.openai': { ...openai, interface: { ...openai.interface, displayName: variant.displayName } } },
-    }, null, 2)),
-    'assets/skaitch-icon.svg': strToU8(logo),
-    'mcp.json': strToU8(JSON.stringify({ ...mcp, mcpServers: { [variant.name]: { ...mcp.mcpServers['skaitch-web'], url } } }, null, 2)),
-    [`skills/${variant.name}-mcp/SKILL.md`]: strToU8(target === 'desktop' ? desktopSkill : skill),
-  });
+  return zipSync(Object.fromEntries(Object.entries(skaitchPluginFiles(url, target)).map(([file, contents]) => [file, strToU8(contents)])));
 }
 
 export function downloadCodexPlugin(url: string, target: CodexPluginTarget) {
   const archive = codexPluginArchive(url, target);
-  triggerFileDownload(new Blob([new Uint8Array(archive)], { type: 'application/zip' }), `${variants[target].name}-agent-plugin.zip`, 'application/zip');
+  triggerFileDownload(new Blob([new Uint8Array(archive)], { type: 'application/zip' }), `${pluginVariants[target].name}-agent-plugin.zip`, 'application/zip');
 }

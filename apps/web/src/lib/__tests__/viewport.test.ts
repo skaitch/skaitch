@@ -51,9 +51,9 @@ it('downscales floor plans for MCP while keeping world placement', async () => {
   vi.stubGlobal('Image', class { naturalWidth = 4000; naturalHeight = 2000; src = ''; decode() { return Promise.resolve(); } });
   const plan = { url: 'data:image/png;base64,YWJj', w: 4000, h: 2000, scale: 0.01, x: 2, y: -3, rotation: 0 };
   const shrunk = await shrinkFloorplanResult({ storey_id: 's', plan });
-  expect([canvas.width, canvas.height]).toEqual([MCP_PLAN_MAX_SIDE, 784]);
+  expect([canvas.width, canvas.height]).toEqual([MCP_PLAN_MAX_SIDE, 1024]);
   expect(shrunk.plan).toEqual({ ...plan, url: 'data:image/jpeg;base64,QUJD' });
-  expect(shrunk.image).toMatchObject({ w: 1568, h: 784, x: 2, y: -3, downscaled: true });
+  expect(shrunk.image).toMatchObject({ w: 2048, h: 1024, x: 2, y: -3, downscaled: true });
   expect(shrunk.image.note).toContain('pixel_space: "image"');
   expect(shrunk.image.scale * shrunk.image.w).toBeCloseTo(plan.scale * plan.w);
   expect(await shrinkFloorplanResult({ hasPlan: false })).toEqual({ hasPlan: false });

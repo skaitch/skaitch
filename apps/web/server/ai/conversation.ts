@@ -461,7 +461,7 @@ export function propagateModifications(
   }
 }
 
-export function buildConversationPrompt({ items, focusStorey, lang, selection, finalTxt, view2d }: ConversationContext): string {
+export function buildConversationPrompt({ items, focusStorey, lang, selection, finalTxt, view2d }: ConversationContext, compact = false): string {
     const stats: Record<string, number> = {};
     Object.values(items).forEach(i => { stats[i.type] = (stats[i.type] || 0) + 1; });
 
@@ -480,7 +480,7 @@ export function buildConversationPrompt({ items, focusStorey, lang, selection, f
         }
       : { has_image: false };
 
-    const activeStoreyItems = Object.values(items)
+    const activeStoreyItems = compact ? [] : Object.values(items)
       .filter(i => i.parentId === focusStorey && !i.type.startsWith('_'))
       .slice(0, 1000)
       .map((i) => ({
@@ -491,7 +491,7 @@ export function buildConversationPrompt({ items, focusStorey, lang, selection, f
         geom: sanitizeForLlm((i as any).geom),
       }));
 
-    const selectionDetails = selection.map(id => {
+    const selectionDetails = compact ? '' : selection.map(id => {
       const it = items[id];
       if (!it) return `ID: ${id}`;
       const { id: _, type: __, ifcType: ___, geom, ...props } = it as any;
@@ -500,7 +500,7 @@ export function buildConversationPrompt({ items, focusStorey, lang, selection, f
 
     // Build geometry anchors: polygon vertices from slabs/rooms + wall endpoints
     // These give the AI concrete snap targets for wall placement
-    const storeyElems = Object.values(items).filter(i => i.parentId === focusStorey);
+    const storeyElems = compact ? [] : Object.values(items).filter(i => i.parentId === focusStorey);
     const round2 = (v: number) => Math.round(v * 50) / 50; // round to 2cm
     const vertexKey = (x: number, y: number) => `${round2(x)},${round2(y)}`;
     const seenVerts = new Set<string>();
@@ -568,8 +568,10 @@ export function buildConversationPrompt({ items, focusStorey, lang, selection, f
     return `You are an expert BIM assistant for SkAItch.
 Project: ${JSON.stringify(stats)}. Active storey: ${focusStorey}. Language: ${lang}. ${viewOrigin}
 Storey plan image context: ${JSON.stringify(planContext)}.
-Active storey elements sample: ${JSON.stringify(activeStoreyItems)}.
-Selected: ${selectionDetails || 'none'}.
+${compact
+  ? `For existing geometry, list relevant objects with list_ifc_entities filtered by the active storey and IFC type. Read their geometry with get_element_properties using the returned IDs, or the selected IDs below. Before placing or editing elements against existing geometry, obtain exact coordinates from these reads or the calibrated plan. For multiple reads, use execute_script and return only the relevant coordinates and IDs.`
+  : `Active storey elements sample: ${JSON.stringify(activeStoreyItems)}.
+Selected: ${selectionDetails || 'none'}.`}
 ${hasAnchors ? `
 GEOMETRY ANCHORS — existing elements to use as spatial references for placement:
 ${JSON.stringify(geometryAnchors, null, 0)}
@@ -585,7 +587,7 @@ ${GENERATION_GUIDE}
 
 If a plan image is attached or returned by get_storey_plan_image, use it as the visual reference for the active storey. Infer BIM items from visible architectural conventions:
 - Model walls as centerline segments with thickness; keep them straight and aligned with existing wall axes when possible.
-- For doors, read the catalogue returned with get_storey_floorplan or get_ifc_scene_overview (including garage); list_opening_types is an optional filtered view. Always use hinge_point at the hinge jamb and opening_towards inside the destination room when visible. Left/right and side are wall-relative; never guess from screen left/right. Do not infer a sliding door from width. For WC use catalogue_id=sdb-wc, anchor=back with point at its wall attachment and facing_point toward the room; facing_point follows the bowl direction. If references are unclear, report the uncertainty.
+- For doors (including garage), windows and furniture, use get_catalogue_by_type with the matching typology. Always use hinge_point at the hinge jamb and opening_towards inside the destination room when visible. Left/right and side are wall-relative; never guess from screen left/right. Do not infer a sliding door from width. For WC use catalogue_id=sdb-wc, anchor=back with point at its wall attachment and facing_point toward the room; facing_point follows the bowl direction. If references are unclear, report the uncertainty.
 - Model doors and windows only when they are hosted by a wall; choose the nearest matching wall_id and normalized position along that wall.
 - Model rooms as IfcSpace polygons inside enclosing walls; use visible labels/closed areas when present.
 - Model slabs/dalles as the floor plate or structural contour; a slab is not a room and should usually cover a footprint or balcony/terrace area.
