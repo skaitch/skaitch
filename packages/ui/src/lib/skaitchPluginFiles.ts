@@ -41,7 +41,7 @@ export function skaitchPluginFiles(connection: string | { appId: string }, targe
     ...(remote
       ? { '.app.json': JSON.stringify({ apps: { [variant.name]: { id: connection.appId } } }, null, 2) }
       : { 'mcp.json': JSON.stringify({ ...mcp, mcpServers: { [variant.name]: { ...mcp.mcpServers['skaitch-web'], url: connection } } }, null, 2) }),
-    [`skills/${variant.name}-mcp/SKILL.md`]: target === 'web' ? skill : desktopInstructions.replaceAll('skaitch-desktop', variant.name),
+    [`skills/${variant.name}-mcp/SKILL.md`]: target === 'web' ? skill : desktopInstructions.replace(/skaitch-desktop/g, variant.name),
   };
 }
 

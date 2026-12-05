@@ -161,3 +161,25 @@ it('fails cleanly when GitHub does not return a signed URL', async () => {
   expect(res.statusCode).toBe(502);
   expect(res.headers.location).toBeUndefined();
 });
+
+it('serves the update feed and the exact installer without exposing other release assets', async () => {
+  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
+    ...release,
+    assets: [...release.assets, asset('latest.yml', 8)],
+  })));
+  const manifest = response();
+  await handler({ method: 'GET', url: '/api/download?asset=latest.yml' }, manifest);
+  expect(manifest.statusCode).toBe(302);
+  expect(manifest.headers.location).toBe('https://objects.example/signed/8');
+
+  const installer = response();
+  await handler({ method: 'GET', url: '/api/download?asset=skAItch-0.4.0-win-x64.exe' }, installer);
+  expect(installer.statusCode).toBe(302);
+  expect(installer.headers.location).toBe('https://objects.example/signed/1');
+
+  for (const name of ['skAItch-0.3.0-win-x64.exe', 'skAItch-0.4.0-win-x64.exe.blockmap']) {
+    const missing = response();
+    await handler({ method: 'GET', url: `/api/download?asset=${name}` }, missing);
+    expect(missing.statusCode).toBe(404);
+  }
+});

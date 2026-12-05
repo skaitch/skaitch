@@ -19,7 +19,7 @@ pnpm --filter @skaitch/desktop package -- --linux # or --win, --mac
 ```
 
 `scripts/package.mjs` copies `dist/` into `release/app` with a minimal `package.json`
-(only runtime dependency: `web-ifc`), then runs electron-builder. The
+(runtime dependencies: `web-ifc` and `electron-updater`), then runs electron-builder. The
 installers land in `release/out`:
 
 | Platform | File |
@@ -33,7 +33,7 @@ updating `apps/web/api/download.ts`.
 
 **Publishing**: push a `v*` tag (for example `git tag v0.4.1 && git push origin v0.4.1`).
 The `.github/workflows/desktop-release.yml` workflow creates the release if it does not
-exist, builds on Linux, Windows and macOS, then attaches the installers. For an
+exist, builds on Linux, Windows and macOS, then attaches the installers and the Windows and Linux update manifests. For an
 existing release, run the workflow by hand with the tag name. The site then offers them
 in **About** and under `/download/windows|mac|linux`.
 
@@ -45,7 +45,11 @@ Current limits:
 - **Icon**: `build/icon.png` (1024 px, exported from `build/icon.svg`, the same
   logo as `apps/site/public/brand/`). electron-builder derives every platform format from it;
   `scripts/build-electron.mjs` copies it next to `main.js` for the window icon.
-- No automatic update: the installer has to be downloaded again.
+- Installed builds check for updates at launch and retry every 30 minutes while up to date
+  or after a failed check. **About** shows the new version. On Windows and Linux,
+  choose **Download update**, then **Restart and install**. A Linux DEB update may
+  require administrator authentication. On macOS, **Download update** opens the
+  DMG download because the distributed app is unsigned.
 
 ## Local MCP server
 

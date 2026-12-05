@@ -23,7 +23,7 @@ await build({
   outfile: 'dist/electron/main.js',
   format: 'esm',
   // web-ifc stays a real dependency: the engine resolves its Node WASM next to the package.
-  external: ['electron', 'web-ifc'],
+  external: ['electron', 'web-ifc', 'electron-updater'],
   // The shared local-AI client reads Vite's flag; the main process is never a dev server.
   define: { __APP_VERSION__: JSON.stringify(version), 'import.meta.env.DEV': 'false' },
   banner: { js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);" },

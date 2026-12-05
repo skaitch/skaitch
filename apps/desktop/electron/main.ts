@@ -12,6 +12,7 @@ import { RendererCalls, type McpOutcome } from './rendererCalls';
 import { AiKeyStore } from './aiKeys';
 import { DiagnosticLog } from './diagnosticLog';
 import { chat, runAiOperation } from './aiEngine';
+import { startDesktopUpdates } from './updates';
 import { startSurveyReceiver, surveyInboxOps } from './surveyReceiver';
 import { captureChat, checkAiProvider, captureIfcImport, captureProject, captureTour, runSmokeTest } from './smoke';
 
@@ -300,6 +301,10 @@ app.whenReady().then(async () => {
   app.on('will-quit', () => { void receiver?.close(); });
 
   const window = createWindow();
+  const updates = startDesktopUpdates(window);
+  handle('updates:state', updates.state);
+  handle('updates:download', updates.download);
+  handle('updates:install', updates.install);
   startDesktopAi(window);
   const mcp = await startDesktopMcp(window, library);
   app.on('will-quit', () => { void mcp?.close(); });

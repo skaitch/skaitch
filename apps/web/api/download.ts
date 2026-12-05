@@ -3,6 +3,7 @@
  * skaitch repository.
  *
  * GET /api/download                       → JSON list of the installers of the latest release.
+ * GET /api/download?asset=<name>          → 302 for an update manifest or installer by exact name.
  * GET /api/download?platform=windows|mac|linux|android[&arch=x64|arm64][&format=appimage|deb]
  *                                         → 302 to a short-lived signed URL of that installer.
  *
@@ -11,14 +12,16 @@
  */
 export type Platform = 'windows' | 'mac' | 'linux' | 'android';
 export type Arch = 'x64' | 'arm64';
-export interface Installer { platform: Platform; arch: Arch; format: string; name: string; size: number; api: string }
-interface Release { tag: string; name: string; publishedAt: string; installers: Installer[] }
+interface ReleaseAsset { name: string; size: number; api: string }
+export interface Installer extends ReleaseAsset { platform: Platform; arch: Arch; format: string }
+interface Release { tag: string; name: string; publishedAt: string; installers: Installer[]; manifests: ReleaseAsset[] }
 
 const CACHE_MS = 60_000;
 const PLATFORMS: Record<string, Platform> = { windows: 'windows', win: 'windows', mac: 'mac', macos: 'mac', darwin: 'mac', linux: 'linux', android: 'android' };
 const DEFAULT_ARCH: Record<Platform, Arch> = { windows: 'x64', mac: 'arm64', linux: 'x64', android: 'arm64' };
 const DEFAULT_FORMAT: Partial<Record<Platform, string>> = { linux: 'appimage' };
 const ARCHS: Record<string, Arch> = { x64: 'x64', x86_64: 'x64', amd64: 'x64', arm64: 'arm64', aarch64: 'arm64' };
+const UPDATE_MANIFEST = /^latest(?:-linux)?\.yml$/;
 // Matches the artifactName of apps/desktop/scripts/package.mjs: skAItch-${version}-${os}-${arch}.${ext}
 const INSTALLER = /^skAItch-.+-(win|mac|linux)-([a-z0-9_]+)\.(exe|dmg|AppImage|deb)$/;
 // The skaitch Survey Android build: skAItch-Survey-${version}.apk (a single universal APK).
@@ -67,8 +70,11 @@ async function latestRelease(repo: string, token: string): Promise<Release> {
   const response = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, { headers: github(token) });
   if (!response.ok) throw new GitHubError(response.status);
   const body = await response.json();
-  const installers = (Array.isArray(body.assets) ? body.assets : []).map(classify).filter(Boolean) as Installer[];
-  const release = { tag: String(body.tag_name), name: String(body.name || body.tag_name), publishedAt: String(body.published_at), installers };
+  const assets: { name: string; size: number; url: string }[] = Array.isArray(body.assets) ? body.assets : [];
+  const installers = assets.map(classify).filter(installer => installer !== null);
+  const manifests = assets.filter(asset => UPDATE_MANIFEST.test(asset.name))
+    .map(({ name, size, url }) => ({ name, size, api: url }));
+  const release = { tag: String(body.tag_name), name: String(body.name || body.tag_name), publishedAt: String(body.published_at), installers, manifests };
   cache = { at: Date.now(), repo, release };
   return release;
 }
@@ -84,7 +90,7 @@ export function pick(installers: Installer[], platform: Platform, arch?: string,
 export function resetDownloadCache() { cache = null; locations.clear(); }
 
 /** Signed URL of an installer, from the cache or from GitHub. The token only goes to api.github.com. */
-async function signedLocation(installer: Installer, token: string): Promise<string | null> {
+async function signedLocation(installer: ReleaseAsset, token: string): Promise<string | null> {
   const cached = locations.get(installer.api);
   if (cached && Date.now() - cached.at < LOCATION_TTL_S * 1000) return cached.url;
   if (new URL(installer.api).origin !== 'https://api.github.com') return null;
@@ -118,7 +124,8 @@ export default async function handler(req: any, res: any) {
   }
 
   const platformParam = params.get('platform');
-  if (!platformParam) {
+  const asset = params.get('asset');
+  if (asset === null && !platformParam) {
     return send(200, {
       version: release.tag,
       name: release.name,
@@ -130,13 +137,18 @@ export default async function handler(req: any, res: any) {
     }, 'public, max-age=60');
   }
 
-  const platform = PLATFORMS[platformParam.toLowerCase()];
-  if (!platform) return send(400, { error: 'Plateforme inconnue (windows, mac, linux ou android).' });
-  const installer = pick(release.installers, platform, params.get('arch') ?? undefined, params.get('format') ?? undefined);
-  if (!installer) return send(404, { error: `Aucun installateur ${platform} dans ${release.tag}.` });
+  let file: ReleaseAsset | undefined;
+  if (asset !== null) {
+    file = [...release.manifests, ...release.installers].find(candidate => candidate.name === asset);
+  } else {
+    const platform = PLATFORMS[platformParam!.toLowerCase()];
+    if (!platform) return send(400, { error: 'Plateforme inconnue (windows, mac, linux ou android).' });
+    file = pick(release.installers, platform, params.get('arch') ?? undefined, params.get('format') ?? undefined);
+  }
+  if (!file) return send(404, { error: `Fichier indisponible dans ${release.tag}.` });
 
   let location: string | null = null;
-  try { location = await signedLocation(installer, token); }
+  try { location = await signedLocation(file, token); }
   catch { /* reported below */ }
   if (!location) return send(502, { error: 'Lien de téléchargement indisponible.' });
   res.statusCode = 302;

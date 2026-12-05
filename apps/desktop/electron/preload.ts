@@ -27,6 +27,12 @@ else reportLanguage();
 /** The only main-process capabilities the renderer gets (see renderer/src/desktop.d.ts). */
 contextBridge.exposeInMainWorld('skaitchDesktop', {
   bim: (operation: string, data: unknown) => call('bim', operation, data),
+  updates: {
+    state: () => call('updates:state'),
+    onState: (listener: (state: unknown) => void) => subscribe('updates:state', listener),
+    download: () => call('updates:download'),
+    install: () => call('updates:install'),
+  },
   library: {
     list: () => call('library:list'),
     read: (id: string) => call('library:read', id),

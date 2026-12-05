@@ -5,9 +5,17 @@ import type { AiCredentialMeta } from '@skaitch/core/lib/aiCredentialTarget';
 import type { ConversationResult } from '@skaitch/core/types/ai';
 import type { ReceivedSurvey, SurveyPairingKey } from '@skaitch/ui/platform';
 
+import type { UpdateState } from '../../electron/updates';
+
 /** Exposed by electron/preload.ts. */
 interface SkaitchDesktopBridge {
   bim<T>(operation: BimOperation, data: unknown): Promise<T>;
+  updates: {
+    state(): Promise<UpdateState>;
+    onState(listener: (state: UpdateState) => void): () => void;
+    download(): Promise<void>;
+    install(): Promise<void>;
+  };
   library: {
     list(): Promise<ProjectMeta[]>;
     read(id: string): Promise<StoredProject | null>;

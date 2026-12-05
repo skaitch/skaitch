@@ -64,6 +64,15 @@ jobs:
           shopt -s nullglob
           files=(apps/desktop/release/out/skAItch-*.{exe,dmg,AppImage,deb})
           [ ${#files[@]} -gt 0 ] || { echo "No installer produced"; exit 1; }
+          case "${{ matrix.flag }}" in
+            --win) manifest=apps/desktop/release/out/latest.yml ;;
+            --linux) manifest=apps/desktop/release/out/latest-linux.yml ;;
+            *) manifest= ;;
+          esac
+          if [ -n "$manifest" ]; then
+            test -s "$manifest"
+            files+=("$manifest")
+          fi
           gh release upload "$TAG" "${files[@]}" -R "$GITHUB_REPOSITORY" --clobber
 
   survey-android:

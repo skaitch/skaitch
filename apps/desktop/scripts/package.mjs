@@ -2,8 +2,8 @@
 // Usage: node scripts/package.mjs [--linux] [--win] [--mac]   (default: the current platform)
 //
 // electron-builder runs on a staging folder rather than on this pnpm workspace package:
-// main.js and the renderer are already bundled, so the app only needs dist/ and web-ifc
-// (the BIM engine resolves its Node WASM next to the package).
+// main.js and the renderer are bundled. The BIM engine and updater load their
+// runtime packages from the staged node_modules.
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -33,7 +33,7 @@ writeFileSync(join(stage, 'package.json'), JSON.stringify({
   desktopName: 'skaitch.desktop',
   type: 'module',
   main: pkg.main,
-  dependencies: { 'web-ifc': webIfcVersion },
+  dependencies: { 'web-ifc': webIfcVersion, 'electron-updater': pkg.dependencies['electron-updater'] },
 }, null, 2));
 
 const install = spawnSync('npm', ['install', '--omit=dev', '--no-package-lock', '--no-audit', '--no-fund'], { cwd: stage, stdio: 'inherit', shell: process.platform === 'win32' });
@@ -57,6 +57,7 @@ await build({
     productName: 'skAItch',
     electronVersion,
     npmRebuild: false,
+    publish: { provider: 'generic', url: 'https://app.skaitch.online/desktop-updates/' },
     directories: { output },
     files: ['dist/**/*', 'package.json'],
     asar: true,
