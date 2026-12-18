@@ -1,3 +1,4 @@
+import { exportBimwiqIa } from '@skaitch/core/lib/exportBimwiqIa';
 import { setSurveyLanguage } from '@skaitch/core/survey/lang';
 import { Fragment } from 'react';
 import type { SkaitchPlatform } from './platform';
@@ -847,6 +848,7 @@ export default function SkaitchApp({ platform }: { platform: SkaitchPlatform }) 
       }
       case 'dxf': triggerFileDownload(await exportToDXF(items, name), `${name}.dxf`, 'image/vnd.dxf'); break;
       case 'json': await exportToBimJSON(items, activeProjectId || 'default', name); break;
+      case 'bimwiq-ia': triggerFileDownload(exportBimwiqIa(items), `${name}_bimwiq.json`, 'application/json'); break;
       case 'pdf': exportToPDF(items, items[focusStorey]?.name || 'Niveau', name); break;
       case 'sheets': {
         const sheets = listSheets(items);

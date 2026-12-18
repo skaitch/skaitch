@@ -2,12 +2,13 @@ import { FileInput, RefreshCw, CircleCheck } from 'lucide-react';
 import ToolbarMenu from './ToolbarMenu';
 import { makeT } from '@skaitch/core/data/i18n';
 
-export type ExportFormat = 'skaitch' | 'ifc' | 'dxf' | 'json' | 'pdf' | 'sheets' | 'png';
+export type ExportFormat = 'skaitch' | 'ifc' | 'dxf' | 'json' | 'bimwiq-ia' | 'pdf' | 'sheets' | 'png';
 const FORMATS = [
   ['skaitch', 'skAItch project', 'Complete project file (.skaitch)'],
   ['ifc', 'IFC4 BIM Model', 'Standard BIM exchange'],
   ['dxf', 'AutoCAD 2D Drawing', 'DXF vector drawing'],
   ['json', 'BIM JSON Database', 'Complete JSON structure'],
+  ['bimwiq-ia', 'bimwiq JSON', 'Walls, doors and windows'],
   ['sheets', 'Sheets (PDF)', 'Every sheet at scale, vector'],
   ['pdf', 'PDF Floorplan', 'A4 printable layout'],
   ['png', 'High-Res PNG Image', '2D floorplan capture'],
@@ -27,7 +28,7 @@ export default function ProjectActions({ lang, onImport, onImportSkaitch, onSync
     </ToolbarMenu>
     <ToolbarMenu label={t('Export')} lang={lang}>
       {FORMATS.map(([format, label, description]) => <button key={format} className="toolbar-menu-action export-format" data-menu-close onClick={() => onExport(format)}>
-        <span className="export-format-tag">{format === 'sheets' ? 'PDF' : format.toUpperCase()}</span>
+        <span className="export-format-tag">{format === 'sheets' ? 'PDF' : format === 'bimwiq-ia' ? 'BIMWIQ' : format.toUpperCase()}</span>
         <span><strong>{t(label)}</strong><small>{t(description)}</small></span>
       </button>)}
     </ToolbarMenu>
