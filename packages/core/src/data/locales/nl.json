@@ -716,5 +716,17 @@
   "Unarchive": "Dearchiveren",
   "Project archived": "Project gearchiveerd",
   "Project unarchived": "Project gedearchiveerd",
-  "No archived projects": "Geen gearchiveerde projecten"
+  "No archived projects": "Geen gearchiveerde projecten",
+  "Checking for updates…": "Zoeken naar updates…",
+  "Your app is up to date.": "Je app is up-to-date.",
+  "Could not check for updates. The app will retry automatically.": "Kan niet op updates controleren. De app probeert het automatisch opnieuw.",
+  "Version {version} is available.": "Versie {version} is beschikbaar.",
+  "Downloading version {version}…": "Versie {version} downloaden…",
+  "Could not download version {version}.": "Kan versie {version} niet downloaden.",
+  "Version {version} is ready. Save your work before restarting.": "Versie {version} is klaar. Sla je werk op voordat je herstart.",
+  "Installing version {version}…": "Versie {version} installeren…",
+  "Could not install version {version}.": "Kan versie {version} niet installeren.",
+  "Update available": "Update beschikbaar",
+  "Download update": "Update downloaden",
+  "Restart and install": "Herstarten en installeren"
 }

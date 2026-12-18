@@ -716,5 +716,17 @@
   "Unarchive": "إلغاء الأرشفة",
   "Project archived": "تمت أرشفة المشروع",
   "Project unarchived": "تم إلغاء أرشفة المشروع",
-  "No archived projects": "لا توجد مشاريع مؤرشفة"
+  "No archived projects": "لا توجد مشاريع مؤرشفة",
+  "Checking for updates…": "جارٍ البحث عن تحديثات…",
+  "Your app is up to date.": "تطبيقك محدَّث.",
+  "Could not check for updates. The app will retry automatically.": "تعذّر التحقق من التحديثات. سيعيد التطبيق المحاولة تلقائيًا.",
+  "Version {version} is available.": "الإصدار {version} متاح.",
+  "Downloading version {version}…": "جارٍ تنزيل الإصدار {version}…",
+  "Could not download version {version}.": "تعذّر تنزيل الإصدار {version}.",
+  "Version {version} is ready. Save your work before restarting.": "الإصدار {version} جاهز. احفظ عملك قبل إعادة التشغيل.",
+  "Installing version {version}…": "جارٍ تثبيت الإصدار {version}…",
+  "Could not install version {version}.": "تعذّر تثبيت الإصدار {version}.",
+  "Update available": "يتوفر تحديث",
+  "Download update": "تنزيل التحديث",
+  "Restart and install": "إعادة التشغيل والتثبيت"
 }

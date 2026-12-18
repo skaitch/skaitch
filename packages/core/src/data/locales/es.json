@@ -716,5 +716,17 @@
   "Unarchive": "Desarchivar",
   "Project archived": "Proyecto archivado",
   "Project unarchived": "Proyecto desarchivado",
-  "No archived projects": "No hay proyectos archivados"
+  "No archived projects": "No hay proyectos archivados",
+  "Checking for updates…": "Buscando actualizaciones…",
+  "Your app is up to date.": "Tu aplicación está actualizada.",
+  "Could not check for updates. The app will retry automatically.": "No se pudieron buscar actualizaciones. La aplicación lo reintentará automáticamente.",
+  "Version {version} is available.": "La versión {version} está disponible.",
+  "Downloading version {version}…": "Descargando la versión {version}…",
+  "Could not download version {version}.": "No se pudo descargar la versión {version}.",
+  "Version {version} is ready. Save your work before restarting.": "La versión {version} está lista. Guarda tu trabajo antes de reiniciar.",
+  "Installing version {version}…": "Instalando la versión {version}…",
+  "Could not install version {version}.": "No se pudo instalar la versión {version}.",
+  "Update available": "Actualización disponible",
+  "Download update": "Descargar actualización",
+  "Restart and install": "Reiniciar e instalar"
 }

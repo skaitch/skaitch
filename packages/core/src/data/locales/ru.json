@@ -716,5 +716,17 @@
   "Unarchive": "Вернуть из архива",
   "Project archived": "Проект архивирован",
   "Project unarchived": "Проект возвращён из архива",
-  "No archived projects": "Нет архивных проектов"
+  "No archived projects": "Нет архивных проектов",
+  "Checking for updates…": "Проверка обновлений…",
+  "Your app is up to date.": "Приложение обновлено.",
+  "Could not check for updates. The app will retry automatically.": "Не удалось проверить обновления. Приложение повторит попытку автоматически.",
+  "Version {version} is available.": "Доступна версия {version}.",
+  "Downloading version {version}…": "Загрузка версии {version}…",
+  "Could not download version {version}.": "Не удалось загрузить версию {version}.",
+  "Version {version} is ready. Save your work before restarting.": "Версия {version} готова. Сохраните работу перед перезапуском.",
+  "Installing version {version}…": "Установка версии {version}…",
+  "Could not install version {version}.": "Не удалось установить версию {version}.",
+  "Update available": "Доступно обновление",
+  "Download update": "Скачать обновление",
+  "Restart and install": "Перезапустить и установить"
 }

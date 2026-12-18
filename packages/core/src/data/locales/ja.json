@@ -716,5 +716,17 @@
   "Unarchive": "アーカイブ解除",
   "Project archived": "プロジェクトをアーカイブしました",
   "Project unarchived": "プロジェクトのアーカイブを解除しました",
-  "No archived projects": "アーカイブ済みのプロジェクトはありません"
+  "No archived projects": "アーカイブ済みのプロジェクトはありません",
+  "Checking for updates…": "アップデートを確認しています…",
+  "Your app is up to date.": "アプリは最新です。",
+  "Could not check for updates. The app will retry automatically.": "アップデートを確認できませんでした。アプリが自動的に再試行します。",
+  "Version {version} is available.": "バージョン {version} が利用可能です。",
+  "Downloading version {version}…": "バージョン {version} をダウンロードしています…",
+  "Could not download version {version}.": "バージョン {version} をダウンロードできませんでした。",
+  "Version {version} is ready. Save your work before restarting.": "バージョン {version} の準備ができました。再起動する前に作業を保存してください。",
+  "Installing version {version}…": "バージョン {version} をインストールしています…",
+  "Could not install version {version}.": "バージョン {version} をインストールできませんでした。",
+  "Update available": "アップデートがあります",
+  "Download update": "アップデートをダウンロード",
+  "Restart and install": "再起動してインストール"
 }
