@@ -657,5 +657,6 @@
   "Unarchive": "Désarchiver",
   "Project archived": "Projet archivé",
   "Project unarchived": "Projet désarchivé",
-  "No archived projects": "Aucun projet archivé"
+  "No archived projects": "Aucun projet archivé",
+  "This model cannot read images: the AI will not see the storey plan. Choose a model with vision (Claude, GPT, Gemini…) in the AI settings.": "Ce modèle ne lit pas les images : l’IA ne verra pas le plan de l’étage. Choisissez un modèle avec vision (Claude, GPT, Gemini…) dans les réglages IA."
 }

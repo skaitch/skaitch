@@ -728,5 +728,6 @@
   "Could not install version {version}.": "تعذّر تثبيت الإصدار {version}.",
   "Update available": "يتوفر تحديث",
   "Download update": "تنزيل التحديث",
-  "Restart and install": "إعادة التشغيل والتثبيت"
+  "Restart and install": "إعادة التشغيل والتثبيت",
+  "This model cannot read images: the AI will not see the storey plan. Choose a model with vision (Claude, GPT, Gemini…) in the AI settings.": "هذا النموذج لا يقرأ الصور: لن يرى الذكاء الاصطناعي مخطط الطابق. اختر نموذجًا يدعم الرؤية (Claude أو GPT أو Gemini…) في إعدادات الذكاء الاصطناعي."
 }

@@ -728,5 +728,6 @@
   "Could not install version {version}.": "Kan versie {version} niet installeren.",
   "Update available": "Update beschikbaar",
   "Download update": "Update downloaden",
-  "Restart and install": "Herstarten en installeren"
+  "Restart and install": "Herstarten en installeren",
+  "This model cannot read images: the AI will not see the storey plan. Choose a model with vision (Claude, GPT, Gemini…) in the AI settings.": "Dit model kan geen afbeeldingen lezen: de AI ziet de plattegrond van de verdieping niet. Kies in de AI-instellingen een model met beeldherkenning (Claude, GPT, Gemini…)."
 }

@@ -728,5 +728,6 @@
   "Could not install version {version}.": "バージョン {version} をインストールできませんでした。",
   "Update available": "アップデートがあります",
   "Download update": "アップデートをダウンロード",
-  "Restart and install": "再起動してインストール"
+  "Restart and install": "再起動してインストール",
+  "This model cannot read images: the AI will not see the storey plan. Choose a model with vision (Claude, GPT, Gemini…) in the AI settings.": "このモデルは画像を読み取れません。AI には階の平面図が見えません。AI 設定で画像認識に対応したモデル（Claude、GPT、Gemini…）を選んでください。"
 }

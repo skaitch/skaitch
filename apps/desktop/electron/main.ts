@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, net, protocol, safeStorage, shell, type IpcMainInvokeEvent, type WebFrameMain } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, net, protocol, safeStorage, shell, type IpcMainInvokeEvent, type WebFrameMain } from 'electron';
 import { existsSync, statSync } from 'node:fs';
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
@@ -81,6 +81,20 @@ function createWindow() {
   });
   window.webContents.on('will-navigate', (event, url) => {
     if (!url.startsWith(APP_ORIGIN) && !(devUrl && url.startsWith(devUrl))) event.preventDefault();
+  });
+  // Electron shows no context menu by default: offer copy and paste on selected text and fields.
+  window.webContents.on('context-menu', (_event, params) => {
+    const fr = app.getLocale().startsWith('fr');
+    const items: Electron.MenuItemConstructorOptions[] = [];
+    if (params.isEditable) items.push(
+      { role: 'cut', label: fr ? 'Couper' : 'Cut', enabled: params.editFlags.canCut },
+      { role: 'copy', label: fr ? 'Copier' : 'Copy', enabled: params.editFlags.canCopy },
+      { role: 'paste', label: fr ? 'Coller' : 'Paste', enabled: params.editFlags.canPaste },
+      { type: 'separator' },
+      { role: 'selectAll', label: fr ? 'Tout sélectionner' : 'Select all' },
+    );
+    else if (params.selectionText.trim()) items.push({ role: 'copy', label: fr ? 'Copier' : 'Copy' });
+    if (items.length) Menu.buildFromTemplate(items).popup({ window });
   });
   void window.loadURL(devUrl ?? `${APP_ORIGIN}/index.html`);
   return window;

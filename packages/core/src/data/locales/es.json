@@ -728,5 +728,6 @@
   "Could not install version {version}.": "No se pudo instalar la versión {version}.",
   "Update available": "Actualización disponible",
   "Download update": "Descargar actualización",
-  "Restart and install": "Reiniciar e instalar"
+  "Restart and install": "Reiniciar e instalar",
+  "This model cannot read images: the AI will not see the storey plan. Choose a model with vision (Claude, GPT, Gemini…) in the AI settings.": "Este modelo no puede leer imágenes: la IA no verá el plano de la planta. Elige un modelo con visión (Claude, GPT, Gemini…) en los ajustes de IA."
 }

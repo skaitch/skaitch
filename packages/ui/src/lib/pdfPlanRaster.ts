@@ -1,8 +1,13 @@
 /** Rasterize one page of a PDF so it can be used as a storey plan image. */
 export const isPdf = (file: File) => file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
 
-/** Longest side of the rendered page, in pixels: sharp enough to trace walls without exceeding canvas limits. */
-export const PDF_RENDER_MAX_SIDE = 6000;
+/** Longest side of the rendered page, in pixels: sharp enough to trace walls. */
+export const PDF_RENDER_MAX_SIDE = 4000;
+/**
+ * Largest PNG kept for a plan. The plan is stored inline as base64 and sent whole by server-side tools
+ * (get_storey_floorplan), whose results are limited to 4 MB: above this, the page is rendered smaller.
+ */
+export const PDF_PLAN_MAX_BYTES = 2_000_000;
 
 export interface PdfRaster {
   blob: Blob;
@@ -38,17 +43,23 @@ export async function rasterizePdfPage(file: File, pageNumber = 1): Promise<PdfR
   try {
     const page = await doc.getPage(Math.min(Math.max(1, pageNumber), doc.numPages));
     const base = page.getViewport({ scale: 1 });
-    const scale = Math.min(PDF_RENDER_MAX_SIDE / Math.max(base.width, base.height), 300 / 72 * 2);
-    const viewport = page.getViewport({ scale });
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.ceil(viewport.width);
-    canvas.height = Math.ceil(viewport.height);
-    // White background: PDFs are transparent by default and plans are drawn for paper.
-    const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    await page.render({ canvas, viewport }).promise;
-    const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('Canvas export failed')), 'image/png'));
+    let scale = Math.min(PDF_RENDER_MAX_SIDE / Math.max(base.width, base.height), 300 / 72 * 2);
+    let blob: Blob;
+    for (;;) {
+      const viewport = page.getViewport({ scale });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      // White background: PDFs are transparent by default and plans are drawn for paper.
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvas, viewport }).promise;
+      blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('Canvas export failed')), 'image/png'));
+      if (blob.size <= PDF_PLAN_MAX_BYTES || Math.max(canvas.width, canvas.height) <= 1500) break;
+      // PNG size grows roughly with the pixel count.
+      scale *= Math.max(0.5, Math.min(0.9, Math.sqrt(PDF_PLAN_MAX_BYTES / blob.size) * 0.95));
+    }
     let detectedScale: number | undefined;
     try {
       const text = await page.getTextContent();

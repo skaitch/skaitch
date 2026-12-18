@@ -245,7 +245,7 @@ export async function fetchLLM(
   const cachedCaps = vision === undefined ? undefined : { image: vision };
   const supportsVisionInApi = cachedCaps
     ? cachedCaps.image
-    : ai.provider !== 'deepseek' || !/reasoner/.test(ai.model.toLowerCase());
+    : ai.provider !== 'deepseek';
 
   const msgs = history.map((m, idx) => {
     let content: any = m.content;

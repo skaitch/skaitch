@@ -728,5 +728,6 @@
   "Could not install version {version}.": "Не удалось установить версию {version}.",
   "Update available": "Доступно обновление",
   "Download update": "Скачать обновление",
-  "Restart and install": "Перезапустить и установить"
+  "Restart and install": "Перезапустить и установить",
+  "This model cannot read images: the AI will not see the storey plan. Choose a model with vision (Claude, GPT, Gemini…) in the AI settings.": "Эта модель не читает изображения: ИИ не увидит план этажа. Выберите в настройках ИИ модель с поддержкой изображений (Claude, GPT, Gemini…)."
 }

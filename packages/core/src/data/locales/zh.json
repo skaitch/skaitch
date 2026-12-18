@@ -728,5 +728,6 @@
   "Could not install version {version}.": "无法安装版本 {version}。",
   "Update available": "有可用更新",
   "Download update": "下载更新",
-  "Restart and install": "重启并安装"
+  "Restart and install": "重启并安装",
+  "This model cannot read images: the AI will not see the storey plan. Choose a model with vision (Claude, GPT, Gemini…) in the AI settings.": "此模型无法读取图像：AI 将看不到楼层平面图。请在 AI 设置中选择支持视觉的模型（Claude、GPT、Gemini…）。"
 }

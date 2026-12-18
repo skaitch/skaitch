@@ -78,9 +78,10 @@ export async function discoverModelCapabilities(
       case 'deepseek': {
         const lowModel = model.toLowerCase();
         const isReasoner = /reasoner/.test(lowModel);
+        // The DeepSeek API accepts text only.
         const caps = {
           text: true,
-          image: !isReasoner,
+          image: false,
           tools: !isReasoner,
           thinking: isReasoner,
         };
@@ -129,7 +130,7 @@ export async function discoverModelCapabilities(
     const caps = {
       text: output_modalities.length === 0 || output_modalities.includes('text'),
       image: input_modalities.includes('image') || input_modalities.includes('vision') ||
-             /vision|flash|gpt-4o|claude-3|gemini-/.test(lowModel),
+             /vision|gpt-4o|claude-3|gemini-/.test(lowModel),
       tools: supported_params.includes('tools') ||
              !!(modelData?.capabilities?.function_calling || modelData?.function_calling_enabled) ||
              /gpt-4|gpt-3.5|claude-3|gemini-/.test(lowModel),
