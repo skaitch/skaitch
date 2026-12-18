@@ -8,6 +8,7 @@ import {
   VECTOR_ENTITY_WARNING, VECTOR_MAX_COMPRESSED_BYTES, type VectorPlanData,
 } from '@skaitch/core/cad/vectorPlan';
 import { rasterizeVectorPlan, readDxfFile, VECTOR_PREVIEW_MAX_SIDE } from '../../lib/vectorPlanRaster';
+import { isPdf, PLAN_SCALES, pdfPlanScale, rasterizePdfPage } from '../../lib/pdfPlanRaster';
 import type { ItemsMap } from '@skaitch/core/types/ifc';
 
 /** What the dialog produces: an image, or a vector plan already placed at true scale. */
@@ -74,6 +75,9 @@ export default function PlanImageUpload({ hasPlan, lang, onApply, initialFile, h
   const [unit, setUnit] = useState<DxfUnit>('mm');
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [originFrom, setOriginFrom] = useState('');
+  const [pdf, setPdf] = useState<{ file: File; page: number; pages: number; paperMmPerPx: number; detected?: number } | null>(null);
+  /** Drawing scale denominator for a PDF plan; 0 when unknown (calibrate by hand). */
+  const [pdfScale, setPdfScale] = useState(0);
   const request = useRef(0);
   const drag = useRef<Drag | null>(null);
   const upload = useRef<HTMLInputElement>(null);
@@ -90,14 +94,24 @@ export default function PlanImageUpload({ hasPlan, lang, onApply, initialFile, h
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialFile]);
 
-  async function openImage(file: File): Promise<boolean> {
+  async function openImage(file: File, pdfPage = 1): Promise<boolean> {
     if (isDxf(file)) return openDxf(file);
     setDxf(null);
     const id = ++request.current;
-    const url = URL.createObjectURL(file);
+    let url = '';
     setBusy(true);
     setError('');
     try {
+      if (isPdf(file)) {
+        const { blob, pageCount, paperMmPerPx, detectedScale } = await rasterizePdfPage(file, pdfPage);
+        if (request.current !== id) return false;
+        url = URL.createObjectURL(blob);
+        setPdf({ file, page: Math.min(pdfPage, pageCount), pages: pageCount, paperMmPerPx, detected: detectedScale });
+        if (detectedScale || pdf?.file !== file) setPdfScale(detectedScale ?? 0);
+      } else {
+        url = URL.createObjectURL(file);
+        setPdf(null);
+      }
       const image = new Image();
       image.src = url;
       await image.decode();
@@ -107,8 +121,10 @@ export default function PlanImageUpload({ hasPlan, lang, onApply, initialFile, h
       setSource({ url, image });
       return true;
     } catch {
-      URL.revokeObjectURL(url);
-      if (request.current === id) setError(tr('Impossible de lire cette image. Le fond existant est conservé.', 'Unable to read this image. The existing plan is unchanged.'));
+      if (url) URL.revokeObjectURL(url);
+      if (request.current === id) setError(isPdf(file)
+        ? tr('Impossible de lire ce PDF. Le fond existant est conservé.', 'Unable to read this PDF. The existing plan is unchanged.')
+        : tr('Impossible de lire cette image. Le fond existant est conservé.', 'Unable to read this image. The existing plan is unchanged.'));
       return false;
     } finally {
       if (request.current === id) setBusy(false);
@@ -222,7 +238,8 @@ export default function PlanImageUpload({ hasPlan, lang, onApply, initialFile, h
       return;
     }
     try {
-      onApply(cropPlanImage(source.image, crop));
+      const image = cropPlanImage(source.image, crop);
+      onApply(pdf && pdfScale ? { ...image, scale: pdfPlanScale(pdf.paperMmPerPx, pdfScale) } : image);
       setSource(null);
       setError('');
       onDone?.();
@@ -284,14 +301,14 @@ export default function PlanImageUpload({ hasPlan, lang, onApply, initialFile, h
       <button ref={trigger} type="button" disabled={busy} onClick={() => upload.current?.click()} className="btn ghost" style={{ width: '100%', fontSize: 11 }}>
         {busy ? tr('Lecture…', 'Loading…') : makeT(lang)(hasPlan ? 'Change' : 'Upload')}
       </button>
-        <input ref={upload} type="file" hidden accept="image/*,.dxf" disabled={busy} onChange={e => {
+        <input ref={upload} type="file" hidden accept="image/*,.dxf,.pdf,application/pdf" disabled={busy} onChange={e => {
           const file = e.target.files?.[0];
           e.target.value = '';
           if (file) void openImage(file);
         }} />
       {error && !source && <p role="alert">{error}</p>}
     </div>}
-    <Dialog.Root open={!!source} onOpenChange={open => { if (!open) { setSource(null); setDxf(null); drag.current = null; onDone?.(); } }}>
+    <Dialog.Root open={!!source} onOpenChange={open => { if (!open) { setSource(null); setDxf(null); setPdf(null); drag.current = null; onDone?.(); } }}>
       <Dialog.Portal>
         <Dialog.Overlay style={{ position: 'fixed', inset: 0, background: '#0009', zIndex: 10000 }} />
         <Dialog.Content aria-describedby={instructionsId} onCloseAutoFocus={e => { e.preventDefault(); trigger.current?.focus(); }}
@@ -339,8 +356,24 @@ export default function PlanImageUpload({ hasPlan, lang, onApply, initialFile, h
                 onChange={e => { if (Number.isFinite(e.target.valueAsNumber)) setCrop(clampImageCrop({ ...crop, [key]: e.target.valueAsNumber }, width, height)); }} />
             </label>)}
           </div>}
+          {pdf && pdf.pages > 1 && <label style={{ display: 'block', marginTop: 12 }}>{tr('Page du PDF', 'PDF page')}{' '}
+            <select value={pdf.page} disabled={busy} onChange={e => void openImage(pdf.file, Number(e.target.value))}>
+              {Array.from({ length: pdf.pages }, (_, i) => <option key={i} value={i + 1}>{i + 1} / {pdf.pages}</option>)}
+            </select>
+          </label>}
+          {pdf && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', marginTop: 12 }}>
+            <label>{tr('Échelle du plan', 'Drawing scale')}{' '}
+              <select value={pdfScale} onChange={e => setPdfScale(Number(e.target.value))}>
+                <option value={0}>{tr('Inconnue (calibrer ensuite)', 'Unknown (calibrate afterwards)')}</option>
+                {PLAN_SCALES.map(d => <option key={d} value={d}>1:{d}</option>)}
+              </select>
+            </label>
+            <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>
+              {pdf.detected ? tr(`Détectée dans le PDF : 1:${pdf.detected}`, `Found in the PDF: 1:${pdf.detected}`) : tr('Aucune échelle trouvée dans le texte du PDF', 'No scale found in the PDF text')}
+            </span>
+          </div>}
           {error && <p role="alert">{error}</p>}
-          {!dxf && <p>{tr('Calibrez ensuite la portion sélectionnée avec l’outil de calibration.', 'Calibrate the selected area afterwards using the calibration tool.')}</p>}
+          {!dxf && <p>{pdf && pdfScale ? tr('Échelle calculée d’après le format du PDF : vérifiez une cote connue, et recalibrez si besoin.', 'Scale computed from the PDF page size: check a known dimension and recalibrate if needed.') : tr('Calibrez ensuite la portion sélectionnée avec l’outil de calibration.', 'Calibrate the selected area afterwards using the calibration tool.')}</p>}
           <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 }}>
             <button className="btn ghost" onClick={() => setCrop({ x: 0, y: 0, width, height })}>{dxf ? tr('Dessin entier', 'Whole drawing') : tr('Image entière', 'Whole image')}</button>
             <Dialog.Close asChild><button className="btn ghost">{tr('Annuler', 'Cancel')}</button></Dialog.Close>

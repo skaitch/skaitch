@@ -1150,7 +1150,7 @@ export default function SkaitchApp({ platform }: { platform: SkaitchPlatform }) 
         <div className="viewport"
           onDragOver={view === '2d' ? (e) => {
             // DXF files often have no MIME type while dragging; the name is checked on drop.
-            if (!Array.from(e.dataTransfer.items).some(i => i.kind === 'file' && (i.type.startsWith('image/') || i.type === '' || /dxf/.test(i.type)))) return;
+            if (!Array.from(e.dataTransfer.items).some(i => i.kind === 'file' && (i.type.startsWith('image/') || i.type === '' || /dxf|pdf/.test(i.type)))) return;
             e.preventDefault();
             e.dataTransfer.dropEffect = 'copy';
             setPlanDragOver(true);
@@ -1158,7 +1158,7 @@ export default function SkaitchApp({ platform }: { platform: SkaitchPlatform }) 
           onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPlanDragOver(false); }}
           onDrop={view === '2d' ? (e) => {
             setPlanDragOver(false);
-            const file = Array.from(e.dataTransfer.files).find(f => f.type.startsWith('image/') || /\.dxf$/i.test(f.name));
+            const file = Array.from(e.dataTransfer.files).find(f => f.type.startsWith('image/') || /\.(dxf|pdf)$/i.test(f.name) || f.type === 'application/pdf');
             if (!file || !items[focusStorey]) return;
             e.preventDefault();
             setDroppedPlan({ file, storeyId: focusStorey });
