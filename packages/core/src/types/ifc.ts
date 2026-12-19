@@ -317,7 +317,7 @@ export type IfcEntity =
 
 export type ItemsMap = Record<string, IfcEntity>;
 
-export type ToolType = 'select' | 'Wall' | 'Door' | 'Window' | 'Room' | 'Slab' | 'Roof' | 'Stair' | 'Furniture' | 'Technical' | 'Column' | 'Chimney' | 'calibrate' | 'alignPlan' | 'Measure' | 'Dimension' | 'Marker' | 'Section';
+export type ToolType = 'select' | 'Wall' | 'Door' | 'Window' | 'Room' | 'Slab' | 'Roof' | 'Stair' | 'Furniture' | 'Technical' | 'Column' | 'Chimney' | 'calibrate' | 'placePlanPoint' | 'alignPlan' | 'Measure' | 'Dimension' | 'Marker' | 'Section';
 export type ViewType = '2d' | '3d' | 'section' | 'sheets';
 export type LangType = (typeof import('../data/i18n.js').LANGUAGES)[number]['code'];
 

@@ -729,5 +729,10 @@
   "Update available": "Доступно обновление",
   "Download update": "Скачать обновление",
   "Restart and install": "Перезапустить и установить",
-  "This model cannot read images: the AI will not see the storey plan. Choose a model with vision (Claude, GPT, Gemini…) in the AI settings.": "Эта модель не читает изображения: ИИ не увидит план этажа. Выберите в настройках ИИ модель с поддержкой изображений (Claude, GPT, Gemini…)."
+  "This model cannot read images: the AI will not see the storey plan. Choose a model with vision (Claude, GPT, Gemini…) in the AI settings.": "Эта модель не читает изображения: ИИ не увидит план этажа. Выберите в настройках ИИ модель с поддержкой изображений (Claude, GPT, Gemini…).",
+  "Place this point": "Разместить эту точку",
+  "Place a point of the plan": "Разместить точку плана",
+  "Calibrate the scale (2 points)": "Калибровать масштаб (2 точки)",
+  "Click the second point.": "Щёлкните вторую точку.",
+  "Type the real coordinates of this point:": "Введите реальные координаты этой точки:"
 }

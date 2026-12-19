@@ -729,5 +729,10 @@
   "Update available": "Actualización disponible",
   "Download update": "Descargar actualización",
   "Restart and install": "Reiniciar e instalar",
-  "This model cannot read images: the AI will not see the storey plan. Choose a model with vision (Claude, GPT, Gemini…) in the AI settings.": "Este modelo no puede leer imágenes: la IA no verá el plano de la planta. Elige un modelo con visión (Claude, GPT, Gemini…) en los ajustes de IA."
+  "This model cannot read images: the AI will not see the storey plan. Choose a model with vision (Claude, GPT, Gemini…) in the AI settings.": "Este modelo no puede leer imágenes: la IA no verá el plano de la planta. Elige un modelo con visión (Claude, GPT, Gemini…) en los ajustes de IA.",
+  "Place this point": "Colocar este punto",
+  "Place a point of the plan": "Colocar un punto del plano",
+  "Calibrate the scale (2 points)": "Calibrar la escala (2 puntos)",
+  "Click the second point.": "Haz clic en el segundo punto.",
+  "Type the real coordinates of this point:": "Escribe las coordenadas reales de este punto:"
 }

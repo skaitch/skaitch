@@ -729,5 +729,10 @@
   "Update available": "アップデートがあります",
   "Download update": "アップデートをダウンロード",
   "Restart and install": "再起動してインストール",
-  "This model cannot read images: the AI will not see the storey plan. Choose a model with vision (Claude, GPT, Gemini…) in the AI settings.": "このモデルは画像を読み取れません。AI には階の平面図が見えません。AI 設定で画像認識に対応したモデル（Claude、GPT、Gemini…）を選んでください。"
+  "This model cannot read images: the AI will not see the storey plan. Choose a model with vision (Claude, GPT, Gemini…) in the AI settings.": "このモデルは画像を読み取れません。AI には階の平面図が見えません。AI 設定で画像認識に対応したモデル（Claude、GPT、Gemini…）を選んでください。",
+  "Place this point": "この点を配置",
+  "Place a point of the plan": "図面の点を配置",
+  "Calibrate the scale (2 points)": "縮尺を校正（2 点）",
+  "Click the second point.": "2 点目をクリックしてください。",
+  "Type the real coordinates of this point:": "この点の実座標を入力してください："
 }

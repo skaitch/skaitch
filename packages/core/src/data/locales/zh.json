@@ -729,5 +729,10 @@
   "Update available": "有可用更新",
   "Download update": "下载更新",
   "Restart and install": "重启并安装",
-  "This model cannot read images: the AI will not see the storey plan. Choose a model with vision (Claude, GPT, Gemini…) in the AI settings.": "此模型无法读取图像：AI 将看不到楼层平面图。请在 AI 设置中选择支持视觉的模型（Claude、GPT、Gemini…）。"
+  "This model cannot read images: the AI will not see the storey plan. Choose a model with vision (Claude, GPT, Gemini…) in the AI settings.": "此模型无法读取图像：AI 将看不到楼层平面图。请在 AI 设置中选择支持视觉的模型（Claude、GPT、Gemini…）。",
+  "Place this point": "放置此点",
+  "Place a point of the plan": "放置平面图上的一个点",
+  "Calibrate the scale (2 points)": "校准比例（2 个点）",
+  "Click the second point.": "点击第二个点。",
+  "Type the real coordinates of this point:": "输入此点的实际坐标："
 }

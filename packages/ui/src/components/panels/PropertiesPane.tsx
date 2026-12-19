@@ -1739,11 +1739,21 @@ export default function PropertiesPane({
                       <Num value={g.plan.scale} onChange={(v) => upd('geom.plan.scale', v)} step={0.0001} unit="" />
                       <button 
                         className={`btn ghost ${tool === 'calibrate' ? 'on' : ''}`}
-                        title={makeT(lang)("Calibrate")}
+                        title={makeT(lang)("Calibrate the scale (2 points)")}
+                        aria-label={makeT(lang)("Calibrate the scale (2 points)")}
                         onClick={() => setTool(tool === 'calibrate' ? 'select' : 'calibrate')}
                         style={{ padding: '0 8px', height: 26, fontSize: 11, background: tool === 'calibrate' ? 'var(--ink)' : 'transparent', color: tool === 'calibrate' ? 'var(--bg)' : 'inherit' }}
                       >
                         📏
+                      </button>
+                      <button
+                        className={`btn ghost ${tool === 'placePlanPoint' ? 'on' : ''}`}
+                        title={makeT(lang)("Place a point of the plan")}
+                        aria-label={makeT(lang)("Place a point of the plan")}
+                        onClick={() => setTool(tool === 'placePlanPoint' ? 'select' : 'placePlanPoint')}
+                        style={{ padding: '0 8px', height: 26, fontSize: 11, background: tool === 'placePlanPoint' ? 'var(--ink)' : 'transparent', color: tool === 'placePlanPoint' ? 'var(--bg)' : 'inherit' }}
+                      >
+                        📍
                       </button>
                     </div>
                   </Row>

@@ -729,5 +729,10 @@
   "Update available": "Update beschikbaar",
   "Download update": "Update downloaden",
   "Restart and install": "Herstarten en installeren",
-  "This model cannot read images: the AI will not see the storey plan. Choose a model with vision (Claude, GPT, Gemini…) in the AI settings.": "Dit model kan geen afbeeldingen lezen: de AI ziet de plattegrond van de verdieping niet. Kies in de AI-instellingen een model met beeldherkenning (Claude, GPT, Gemini…)."
+  "This model cannot read images: the AI will not see the storey plan. Choose a model with vision (Claude, GPT, Gemini…) in the AI settings.": "Dit model kan geen afbeeldingen lezen: de AI ziet de plattegrond van de verdieping niet. Kies in de AI-instellingen een model met beeldherkenning (Claude, GPT, Gemini…).",
+  "Place this point": "Dit punt plaatsen",
+  "Place a point of the plan": "Een punt van de plattegrond plaatsen",
+  "Calibrate the scale (2 points)": "Schaal kalibreren (2 punten)",
+  "Click the second point.": "Klik op het tweede punt.",
+  "Type the real coordinates of this point:": "Typ de werkelijke coördinaten van dit punt:"
 }

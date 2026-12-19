@@ -23,6 +23,7 @@ import type { ElementDef } from '@skaitch/core/data/elementCatalogue';
 import { TECHNICAL_CATALOGUE, disciplineColor } from '../../data/technicalCatalogue';
 import { renderTechnicalSymbol } from '../../data/technicalSymbols';
 import { connectedWallEndpoints, wallGeomWithEndpoint, type WallEndpoint } from '@skaitch/core/lib/wallContinuity';
+import { calibratePlan, positionPlan } from '../../lib/planCalibration';
 import { buildRoof, roofCreases, roofEdges, ROOF_DEFAULTS } from '@skaitch/core/lib/roofGeometry';
 import { catalogueLabel, defaultName } from '@skaitch/core/lib/defaultNames';
 import { chimneyGeom, chimneyHeightThroughRoof, columnGeom, pointInPolygon, storeyHeight, structuralOutlines } from '@skaitch/core/lib/structuralElements';
@@ -178,6 +179,8 @@ export default function Canvas2D({
   // ── Calibration state ────────────────────────────────────────────────────────
   const [calibPoints, setCalibPoints] = useState<[number, number][]>([]);
   const [calibValue, setCalibValue] = useState('5.0');
+  /** Real coordinates given to the single clicked point (position marker). */
+  const [calibOrigin, setCalibOrigin] = useState<[string, string]>(['0', '0']);
   const [isCalibrating, setIsCalibrating] = useState(false);
   /** Plan alignment: the point picked on the background plan, waiting for its target. */
   const [alignFrom, setAlignFrom] = useState<[number, number] | null>(null);
@@ -187,10 +190,10 @@ export default function Canvas2D({
   const lastPanMovedRef = useRef(false);
 
   useEffect(() => {
-    if (tool !== 'calibrate') {
-      setCalibPoints([]);
-      setIsCalibrating(false);
-    }
+    // Switching between the scale and position tools starts over.
+    setCalibPoints([]);
+    setCalibOrigin(['0', '0']);
+    setIsCalibrating(false);
   }, [tool]);
 
   useEffect(() => {
@@ -948,6 +951,12 @@ export default function Canvas2D({
       return;
     }
 
+    if (tool === 'placePlanPoint' && e.button === 0) {
+      setCalibPoints([[wx, wy]]);
+      setIsCalibrating(true);
+      return;
+    }
+
     if (tool === 'calibrate' && e.button === 0) {
       const newPoints = [...calibPoints, [wx, wy]];
       if (newPoints.length <= 2) {
@@ -1664,6 +1673,31 @@ export default function Canvas2D({
   const storey = items[storeyId] as IfcStoreyEntity;
   const plan = storey?.geom?.plan;
 
+  function applyCalibration() {
+    if (!plan || calibPoints.length !== 2) return;
+    const next = calibratePlan(plan, calibPoints[0], calibPoints[1], parseFloat(calibValue));
+    if (!next) return;
+    updateItem(storeyId, { geom: { ...storey.geom, plan: { ...plan, ...next } } });
+    setTool('select');
+    setCalibPoints([]);
+    setIsCalibrating(false);
+  }
+
+  /** Moves the plan so the clicked point lands on the coordinates typed (0 ; 0 by default). */
+  function applyPosition() {
+    if (!plan || calibPoints.length !== 1) return;
+    const [tx, ty] = calibOrigin.map(v => v.trim() === '' ? 0 : parseFloat(v));
+    if (!Number.isFinite(tx) || !Number.isFinite(ty)) return;
+    const next = positionPlan(plan, calibPoints[0], [tx, ty]);
+    updateItem(storeyId, { geom: { ...storey.geom, plan: { ...plan, ...next } } });
+    // Keep the clicked spot under the cursor.
+    setView(v => ({ ...v, ox: v.ox - (next.x - plan.x) * v.scale, oy: v.oy + (next.y - plan.y) * v.scale }));
+    setTool('select');
+    setCalibPoints([]);
+    setCalibOrigin(['0', '0']);
+    setIsCalibrating(false);
+  }
+
   return (
     <div
       ref={wrapRef}
@@ -1713,29 +1747,33 @@ export default function Canvas2D({
       {/* ── CALIBRATION OVERLAY ── */}
       {isCalibrating && (
         <div onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()} style={{ position: 'absolute', top: 20, left: '50%', transform: 'translateX(-50%)', zIndex: 100, background: 'var(--panel)', border: '1px solid var(--accent)', padding: '12px 16px', borderRadius: 8, boxShadow: '0 8px 30px rgba(0,0,0,0.3)', display: 'flex', flexDirection: 'column', gap: 10, minWidth: 260 }}>
-          {calibPoints.length === 1 ? (
+          {tool === 'calibrate' && calibPoints.length === 1 ? (
+            <>
+              <div style={{ fontSize: 13, fontWeight: 500 }}>{makeT(lang)("Scale Calibration")}</div>
+              <div style={{ fontSize: 11, color: 'var(--ink-3)' }}>{makeT(lang)("Click the second point.")}</div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <button className="btn ghost" onClick={() => { setTool('select'); setCalibPoints([]); setIsCalibrating(false); }}>{makeT(lang)("Cancel")}</button>
+              </div>
+            </>
+          ) : tool === 'placePlanPoint' ? (
             <>
               <div style={{ fontSize: 13, fontWeight: 500 }}>{makeT(lang)("Position Marker")}</div>
               <div style={{ fontSize: 11, color: 'var(--ink-3)' }}>
-                {makeT(lang)("1 point selected. You can set this point as origin (0,0) or click a 2nd point to calibrate scale.")}
+                {makeT(lang)("Type the real coordinates of this point:")}
+              </div>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                {(['X', 'Y'] as const).map((axis, i) => <label key={axis} style={{ display: 'flex', gap: 4, alignItems: 'center', flex: 1, fontSize: 12 }}>
+                  {axis}
+                  <input type="number" step="any" value={calibOrigin[i]} autoFocus={i === 0}
+                    onChange={e => setCalibOrigin(i === 0 ? [e.target.value, calibOrigin[1]] : [calibOrigin[0], e.target.value])}
+                    onKeyDown={e => { if (e.key === 'Enter') applyPosition(); }}
+                    style={{ width: '100%', minWidth: 0, background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 4, padding: '4px 8px', color: 'var(--ink)', fontFamily: 'var(--font-mono)' }} />
+                  m
+                </label>)}
               </div>
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
                 <button className="btn ghost" onClick={() => { setTool('select'); setCalibPoints([]); setIsCalibrating(false); }}>{makeT(lang)("Cancel")}</button>
-                <button className="btn primary" onClick={() => {
-                  const [wx, wy] = calibPoints[0];
-                  const newX = plan!.x - wx;
-                  const newY = plan!.y - wy;
-                  const newCalib = plan!.calibrationPoints ? plan!.calibrationPoints.map(p => [p[0] - wx, p[1] - wy]) : undefined;
-                  updateItem(storeyId, { geom: { ...storey.geom, plan: { ...plan!, x: newX, y: newY, calibrationPoints: newCalib as any } } });
-                  setView(v => ({
-                    ...v,
-                    ox: v.ox + wx * v.scale,
-                    oy: v.oy - wy * v.scale
-                  }));
-                  setTool('select');
-                  setCalibPoints([]);
-                  setIsCalibrating(false);
-                }}>{makeT(lang)("Set origin (0,0)")}</button>
+                <button className="btn primary" onClick={applyPosition}>{makeT(lang)("Place this point")}</button>
               </div>
             </>
           ) : (
@@ -1751,18 +1789,7 @@ export default function Canvas2D({
                   onChange={(e) => setCalibValue(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
-                      const distM = parseFloat(calibValue);
-                      if (distM > 0 && calibPoints.length === 2) {
-                        const [p1, p2] = calibPoints;
-                        const worldDist = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
-                        const ratio = distM / worldDist;
-                        const newAbsoluteScale = plan!.scale * ratio;
-                        const newP1 = [plan!.x + (p1[0] - plan!.x) * ratio, plan!.y + (p1[1] - plan!.y) * ratio] as [number, number];
-                        const newP2 = [plan!.x + (p2[0] - plan!.x) * ratio, plan!.y + (p2[1] - plan!.y) * ratio] as [number, number];
-                        updateItem(storeyId, { geom: { ...storey.geom, plan: { ...plan!, scale: newAbsoluteScale, calibrationPoints: [newP1, newP2] } } });
-                        setTool('select');
-                        setIsCalibrating(false);
-                      }
+                      applyCalibration();
                     }
                   }}
                   style={{ flex: 1, background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 4, padding: '4px 8px', color: 'var(--ink)', fontFamily: 'var(--font-mono)' }} 
@@ -1772,18 +1799,7 @@ export default function Canvas2D({
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
                 <button className="btn ghost" onClick={() => { setTool('select'); setCalibPoints([]); setIsCalibrating(false); }}>{makeT(lang)("Cancel")}</button>
                 <button className="btn primary" onClick={() => {
-                  const distM = parseFloat(calibValue);
-                  if (distM > 0 && calibPoints.length === 2) {
-                    const [p1, p2] = calibPoints;
-                    const worldDist = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
-                    const ratio = distM / worldDist;
-                    const newAbsoluteScale = plan!.scale * ratio;
-                    const newP1 = [plan!.x + (p1[0] - plan!.x) * ratio, plan!.y + (p1[1] - plan!.y) * ratio] as [number, number];
-                    const newP2 = [plan!.x + (p2[0] - plan!.x) * ratio, plan!.y + (p2[1] - plan!.y) * ratio] as [number, number];
-                    updateItem(storeyId, { geom: { ...storey.geom, plan: { ...plan!, scale: newAbsoluteScale, calibrationPoints: [newP1, newP2] } } });
-                    setTool('select');
-                    setIsCalibrating(false);
-                  }
+                    applyCalibration();
                 }}>{makeT(lang)("Apply")}</button>
               </div>
             </>
@@ -1840,7 +1856,8 @@ export default function Canvas2D({
           return (
             <g pointerEvents="none" className="editor-overlay">
               {spts.map(([x, y], i) => <circle key={i} cx={x} cy={y} r="5" fill="var(--accent)" />)}
-              {spts.length === 1 && cursorWorld && (
+              {tool === 'placePlanPoint' && spts.map(([x, y], i) => <path key={`cross-${i}`} d={`M${x - 12} ${y}H${x + 12}M${x} ${y - 12}V${y + 12}`} stroke="var(--accent)" strokeWidth="1.5" />)}
+              {tool === 'calibrate' && spts.length === 1 && cursorWorld && (
                 <line x1={spts[0][0]} y1={spts[0][1]} x2={scx} y2={scy} stroke="var(--accent)" strokeWidth="2" strokeDasharray="4 2" />
               )}
               {spts.length === 2 && (

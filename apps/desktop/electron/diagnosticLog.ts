@@ -11,6 +11,7 @@ import { join } from 'node:path';
 export class DiagnosticLog {
   private enabled = false;
   private loaded: Promise<void>;
+  private queue: Promise<void> = Promise.resolve();
 
   constructor(private readonly userDataDir: string) {
     this.loaded = readFile(this.settingsFile, 'utf8')
@@ -38,9 +39,10 @@ export class DiagnosticLog {
     const now = new Date();
     const day = now.toISOString().slice(0, 10);
     const line = JSON.stringify({ time: now.toISOString(), event, ...fields }) + '\n';
-    void (async () => {
+    // One write at a time, so lines keep the order of the events.
+    this.queue = this.queue.then(async () => {
       if (!existsSync(this.dir)) await mkdir(this.dir, { recursive: true });
       await appendFile(join(this.dir, `skaitch-${day}.log`), line);
-    })().catch(() => {});
+    }).catch(() => {});
   }
 }

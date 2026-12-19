@@ -729,5 +729,10 @@
   "Update available": "يتوفر تحديث",
   "Download update": "تنزيل التحديث",
   "Restart and install": "إعادة التشغيل والتثبيت",
-  "This model cannot read images: the AI will not see the storey plan. Choose a model with vision (Claude, GPT, Gemini…) in the AI settings.": "هذا النموذج لا يقرأ الصور: لن يرى الذكاء الاصطناعي مخطط الطابق. اختر نموذجًا يدعم الرؤية (Claude أو GPT أو Gemini…) في إعدادات الذكاء الاصطناعي."
+  "This model cannot read images: the AI will not see the storey plan. Choose a model with vision (Claude, GPT, Gemini…) in the AI settings.": "هذا النموذج لا يقرأ الصور: لن يرى الذكاء الاصطناعي مخطط الطابق. اختر نموذجًا يدعم الرؤية (Claude أو GPT أو Gemini…) في إعدادات الذكاء الاصطناعي.",
+  "Place this point": "وضع هذه النقطة",
+  "Place a point of the plan": "وضع نقطة من المخطط",
+  "Calibrate the scale (2 points)": "معايرة المقياس (نقطتان)",
+  "Click the second point.": "انقر على النقطة الثانية.",
+  "Type the real coordinates of this point:": "أدخل الإحداثيات الحقيقية لهذه النقطة:"
 }

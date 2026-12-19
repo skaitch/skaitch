@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isEngineOperation, runBimOperation } from '@skaitch/core/bim/dispatch';
 import { ProjectLibrary } from './library';
 import { setUiLanguage, tr } from './lang';
+import { mcpCallSummary } from './mcpCallLog';
 import { DEFAULT_MCP_PORT, startMcpServer, type RemoteAccess, type RunningMcpServer } from './mcpServer';
 import { RendererCalls, type McpOutcome } from './rendererCalls';
 import { AiKeyStore } from './aiKeys';
@@ -161,7 +162,18 @@ async function startDesktopMcp(window: BrowserWindow, library: ProjectLibrary): 
         if (!calls.listening) throw new Error('Le serveur MCP est désactivé dans les paramètres de skAItch, ou l’éditeur n’est pas prêt.');
         return library.list();
       },
-      callRenderer: (name, args) => calls.call(name, args),
+      callRenderer: async (name, args) => {
+        // External agents call tools here, outside the chat: the journal is the only trace.
+        const started = Date.now();
+        try {
+          const result = await calls.call(name, args);
+          diagnostics.write('mcp.call', mcpCallSummary(name, args, { result }, Date.now() - started));
+          return result;
+        } catch (error) {
+          diagnostics.write('mcp.call', mcpCallSummary(name, args, { error }, Date.now() - started));
+          throw error;
+        }
+      },
       onActivity: () => {
         lastActivity = Date.now();
         clearTimeout(idleTimer);
