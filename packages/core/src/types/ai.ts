@@ -13,6 +13,8 @@ export interface ModelCapabilities {
   text: boolean; image: boolean; tools: boolean; thinking: boolean;
   /** Effort levels the provider reports for this model; absent when it does not say. */
   effort?: AiEffort[];
+  /** The provider could not be asked: `image: false` is a guess, not a fact. */
+  unverified?: boolean;
 }
 export interface AiMessage { role: 'assistant' | 'user' | 'tool'; content?: string }
 export interface ToolUse { id: string; name: string; input: Record<string, unknown> }

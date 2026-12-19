@@ -840,7 +840,7 @@ export default function ChatPanel({
                 <div style={{ display: 'flex', gap: 6, marginLeft: 'auto', alignItems: 'center' }}>
                   {modelCaps ? (
                     Object.entries(modelCaps).map(([key, enabled]) =>
-                      enabled && (
+                      enabled === true && key in icons && (
                         <span
                           key={key}
                           title={icons[key as keyof typeof icons].label}
@@ -910,7 +910,7 @@ export default function ChatPanel({
         })}
       </section>}
 
-      {modelCaps?.image === false && (attachment || (items[focusStorey] as any)?.geom?.plan?.url) && (
+      {modelCaps?.image === false && !modelCaps.unverified && (attachment || (items[focusStorey] as any)?.geom?.plan?.url) && (
         <p role="status" style={{ margin: '6px 10px', padding: '6px 8px', fontSize: 11.5, borderRadius: 6, background: 'color-mix(in oklch, var(--warn, #c77700) 14%, transparent)', color: 'var(--ink)' }}>
           {makeT(lang)("This model cannot read images: the AI will not see the storey plan. Choose a model with vision (Claude, GPT, Gemini…) in the AI settings.")}
         </p>

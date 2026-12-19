@@ -32,6 +32,9 @@ export function anthropicModelInfo(model: string, apiKey: string, baseUrl?: stri
   return pending;
 }
 
+/** The provider did not say: `image: false` is a guess, so the app neither warns nor withholds images. */
+const UNKNOWN: ModelCapabilities = { text: true, image: false, tools: false, thinking: false, unverified: true };
+
 export async function discoverModelCapabilities(
   provider: string,
   model: string,
@@ -87,13 +90,21 @@ export async function discoverModelCapabilities(
         };
         return caps;
       }
+      case 'custom': {
+        // OpenAI-compatible endpoints rarely describe their models: only trust an explicit answer.
+        if (!baseUrl) return { ...UNKNOWN, tools: true };
+        const res = await upstreamFetch(`${baseUrl.replace(/\/$/, '')}/models`, { headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {}, signal }, allowedOrigins);
+        const list: any = res.ok ? await res.json() : null;
+        const inputs = Array.isArray(list?.data) ? list.data.find((m: any) => m?.id === model)?.architecture?.input_modalities : undefined;
+        return Array.isArray(inputs) ? { text: true, image: inputs.includes('image'), tools: true, thinking: false } : { ...UNKNOWN, tools: true };
+      }
       default:
-        return { text: true, image: false, tools: false, thinking: false };
+        return UNKNOWN;
     }
 
 
     const res = await upstreamFetch(url, { headers, signal }, allowedOrigins);
-    if (!res.ok) return { text: true, image: false, tools: false, thinking: false };
+    if (!res.ok) return UNKNOWN;
 
     const data = await res.json();
     let modelData: any;
@@ -101,7 +112,7 @@ export async function discoverModelCapabilities(
     if (provider === 'openrouter') {
       modelData = data.data?.find((m: any) => m.id === model);
       if (!modelData) {
-        return { text: true, image: false, tools: false, thinking: false };
+        return UNKNOWN;
       }
     } else {
       modelData = data;
@@ -141,7 +152,6 @@ export async function discoverModelCapabilities(
     };
     return caps;
   } catch (e) {
-    const defaultCaps = { text: true, image: false, tools: false, thinking: false };
-    return defaultCaps;
+    return UNKNOWN;
   }
 }

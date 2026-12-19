@@ -19,7 +19,9 @@ export const desktopAiService: AiService = {
     const abort = () => { void bridge.abort(requestId); };
     signal?.addEventListener('abort', abort, { once: true });
     try {
-      const vision = capabilities.get(capsKey(ai.provider, ai.model, ai.baseUrl))?.image;
+      const caps = capabilities.get(capsKey(ai.provider, ai.model, ai.baseUrl));
+      // Unverified capabilities are a guess: let the request layer decide instead of dropping the image.
+      const vision = caps?.unverified ? undefined : caps?.image;
       return await bridge.chat(requestId, {
         ai: publicAi(ai), messages: messages.map(({ role, content }) => ({ role, content })),
         context, image, round, receipts, vision,
@@ -36,10 +38,10 @@ export const desktopAiService: AiService = {
     if (capabilities.has(key)) return capabilities.get(key)!;
     try {
       const result = await window.skaitchDesktop.ai.request<ModelCapabilities>('capabilities', { ai: publicAi({ provider, model, baseUrl, temperature: 0 } as AiConfig) });
-      capabilities.set(key, result);
+      if (!result.unverified) capabilities.set(key, result);
       return result;
     } catch {
-      return { text: true, image: false, tools: false, thinking: false };
+      return { text: true, image: false, tools: false, thinking: false, unverified: true };
     }
   },
 };

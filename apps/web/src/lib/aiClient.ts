@@ -18,7 +18,12 @@ export async function discoverModelCapabilities(provider: string, model: string,
   const key = capsKey(provider, model, baseUrl, `${apiKeyRef || ''}:${credentialVersion || 0}`);
   if (capabilities.has(key)) return capabilities.get(key)!;
   const fallback = { text: true, image: false, tools: false, thinking: false };
-  if (localEndpoint(provider, baseUrl)) return fallback;
+  if (localEndpoint(provider, baseUrl)) {
+    const { localModelCapabilities } = await import('@skaitch/core/lib/localModelCapabilities');
+    const result = await localModelCapabilities(provider, model, baseUrl, apiKey, (url, init) => fetch(aiRequestUrl(url, _useCorsProxy), init));
+    if (!result.unverified) capabilities.set(key, result);
+    return result;
+  }
   try {
     const result = await (await serverRequest('/api/ai?operation=capabilities', { ai: { provider, model, apiKey: '', apiKeyRef, baseUrl, temperature: 0 } })).json();
     capabilities.set(key, result);
@@ -37,7 +42,9 @@ export async function listAiModels(ai: AiConfig): Promise<string[]> {
 export async function fetchLlm(messages: AiMessage[], ai: AiConfig, system: string, image?: string | null,
   onChunk?: (text: string, thinking: boolean) => void, signal?: AbortSignal, context?: ConversationContext, round?: number, receipts?: string[]): Promise<AiResult> {
   const saved = findCredential(ai.credentials, 'chat', ai.provider, ai.baseUrl);
-  const vision = capabilities.get(capsKey(ai.provider, ai.model, ai.baseUrl, `${saved?.id || ''}:${saved?.version || 0}`))?.image;
+  const caps = capabilities.get(capsKey(ai.provider, ai.model, ai.baseUrl, `${saved?.id || ''}:${saved?.version || 0}`));
+  // Unverified capabilities are a guess: let the request layer decide instead of dropping the image.
+  const vision = caps?.unverified ? undefined : caps?.image;
   if (localEndpoint(ai.provider, ai.baseUrl)) {
     const { localLlm } = await import('./localLlm');
     return localLlm(messages, ai, system, image, onChunk, signal, vision);

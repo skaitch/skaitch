@@ -4,6 +4,7 @@ import { fetchLLM } from '../../web/server/ai/chat';
 import { buildConversationPrompt, conversationContext, conversationMessages, finishConversation, parseIntent, propagateModifications } from '../../web/server/ai/conversation';
 import { listAiModels } from '../../web/server/ai/models';
 import { discoverModelCapabilities } from '../../web/server/ai/capabilities';
+import { localModelCapabilities } from '@skaitch/core/lib/localModelCapabilities';
 import type { ServerAiConfig } from '../../web/server/ai/vault';
 import { localLlm } from '../../web/src/lib/localLlm';
 import { providerHttpError } from '../../web/src/lib/aiStream';
@@ -93,9 +94,10 @@ export async function runAiOperation(operation: string, input: unknown, deps: Ai
       return localAiEndpoint(ai.provider, ai.baseUrl) ? localModels(ai, signal) : listAiModels(ai, signal);
     }
     case 'capabilities': {
-      const fallback: ModelCapabilities = { text: true, image: false, tools: false, thinking: false };
+      const fallback: ModelCapabilities = { text: true, image: false, tools: false, thinking: false, unverified: true };
       const ai = await withKey(data.ai, deps, false);
-      if (localAiEndpoint(ai.provider, ai.baseUrl) || !ai.apiKey) return fallback;
+      if (localAiEndpoint(ai.provider, ai.baseUrl)) return localModelCapabilities(ai.provider, ai.model, ai.baseUrl, ai.apiKey, fetch, signal);
+      if (!ai.apiKey) return fallback;
       return discoverModelCapabilities(ai.provider, ai.model, ai.apiKey, ai.baseUrl, signal, ai.credentialOrigins);
     }
     case 'test': {
