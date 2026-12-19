@@ -36,8 +36,9 @@ jobs:
             flag: --linux
           - os: windows-latest
             flag: --win
-          - os: macos-latest
-            flag: --mac
+          # macOS is paused: no runner was available for the public repository.
+          # Restore `- os: macos-latest / flag: --mac` and remove `mac` from
+          # downloads.soon in apps/site/public/config.js to ship it again.
     runs-on: ${{ matrix.os }}
     defaults:
       run:

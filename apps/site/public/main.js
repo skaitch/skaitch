@@ -37,8 +37,9 @@
   // Desktop installers.
   const dlReady = cfg.downloads.ready;
   $('#dl-soon').hidden = dlReady;
+  const dlSoon = cfg.downloads.soon || [];
   $$('[data-dl]').forEach(a => {
-    if (dlReady) a.href = `${cfg.downloads.base}/${a.dataset.dl}`;
+    if (dlReady && !dlSoon.includes(a.dataset.dl.split('?')[0])) a.href = `${cfg.downloads.base}/${a.dataset.dl}`;
     else soon(a);
   });
   const releases = cfg.downloads.releasesUrl;

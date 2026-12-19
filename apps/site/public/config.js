@@ -13,6 +13,8 @@ window.SKAITCH_SITE = {
   downloads: {
     ready: true,
     base: 'https://app.skaitch.online/download',
+    // Platforms whose installers are not built yet: their buttons show "Soon".
+    soon: ['mac'],
     // Release page shown under the buttons; hidden while the GitHub repository is private.
     releasesUrl: 'https://github.com/skaitch/skaitch/releases/latest',
   },
