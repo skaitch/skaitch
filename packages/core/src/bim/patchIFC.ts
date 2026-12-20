@@ -1,3 +1,5 @@
+import { compoundAngle, decimalAngle } from './siteAngle.js';
+import { northVector } from '../lib/solar.js';
 import { quantityWriter } from './baseQuantities.js';
 import * as THREE from 'three';
 import { buildStair, slabOpenings, stairComponents, validateStairOpenings } from '../lib/stairGeometry.js';
@@ -467,6 +469,37 @@ export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, cen
     if (!ent) return;
     patches.push({ start: ent.start, end: ent.end, replacement: `#${expId}=${ent.type}(${newArgs.join(',')});` });
   };
+
+  // Use a dedicated direction. The original can also define placements.
+  const project = Object.values(items).find(item => item.type === 'Project');
+  // The importer reads the first IfcSite. Leave other sites and unchanged fields intact.
+  if (project) for (const [id,site] of lineIndex) {
+    if (site.type !== 'IFCSITE') continue;
+    const args = splitArgs(site.args);
+    let changed = false;
+    for (const [index,value] of [[9,project.lat],[10,project.lon]] as const) {
+      if (value == null || !Number.isFinite(value) || !args[index]) continue;
+      const old = decimalAngle(args[index].replace(/[()]/g,'').split(',').map(Number));
+      if (Math.abs(old-value)<1e-9) continue;
+      args[index] = compoundAngle(value);
+      changed = true;
+    }
+    if (changed) patchLine(id,args);
+    break;
+  }
+  if (project && Number.isFinite(project.northAngle)) {
+    const [x,y] = northVector(project.northAngle);
+    for (const [id,context] of lineIndex) {
+      if (context.type !== 'IFCGEOMETRICREPRESENTATIONCONTEXT') continue;
+      const args = splitArgs(context.args);
+      if (Number(args[2]) !== 3 || args.length !== 6) continue;
+      const direction = lineIndex.get(args[5].replace('#',''));
+      const [oldX,oldY] = direction?.args.replace(/[()]/g,'').split(',').map(Number) ?? [0,1];
+      if (Math.hypot(x-oldX,y-oldY) < 1e-7) continue;
+      args[5] = REF(emit(`IFCDIRECTION((${N(x,10)},${N(y,10)}))`));
+      patchLine(id,args);
+    }
+  }
 
   // Update ObjectPlacement only (arg[5]) — creates a new placement entity.
   // Used as fallback for in-place patching and for new (AI-generated) elements.

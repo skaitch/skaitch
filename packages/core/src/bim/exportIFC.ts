@@ -1,3 +1,5 @@
+import { compoundAngle } from './siteAngle.js';
+import { northVector } from '../lib/solar.js';
 import { quantityWriter } from './baseQuantities.js';
 import * as THREE from 'three';
 import { photosForElement, SURVEY_PSET, surveyPsetProps } from '../survey/reconstruct.js';
@@ -515,7 +517,8 @@ export function exportIFC(items: ItemsMap): string {
   out.push({ n: nWax,  text: `IFCDIRECTION((0.,0.,1.))` });
   out.push({ n: nWref, text: `IFCDIRECTION((1.,0.,0.))` });
   out.push({ n: nWcs,  text: `IFCAXIS2PLACEMENT3D(${REF(nWpt)},${REF(nWax)},${REF(nWref)})` });
-  out.push({ n: nTrueN, text: `IFCDIRECTION((0.,1.))` });
+  const [nx,ny] = northVector(proj?.northAngle ?? 0);
+  out.push({ n: nTrueN, text: `IFCDIRECTION((${N(nx,10)},${N(ny,10)}))` });
   out.push({ n: nCtx,  text: `IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,${REF(nWcs)},${REF(nTrueN)})` });
 
   // ── Units ─────────────────────────────────────────────────────────────────
@@ -537,20 +540,11 @@ export function exportIFC(items: ItemsMap): string {
   out.push({ n: nProj, text: `IFCPROJECT(${S(projGuid)},$,${S(projName)},$,$,$,$,(${REF(nCtx)}),${REF(nUnitAss)})` });
 
   // ── Site (with geographic reference if available) ─────────────────────────
-  const toCompound = (deg: number): string => {
-    const sign = deg < 0 ? -1 : 1;
-    const abs = Math.abs(deg);
-    const d = Math.floor(abs);
-    const m = Math.floor((abs - d) * 60);
-    const s = Math.floor(((abs - d) * 60 - m) * 60);
-    const ms = Math.round((((abs - d) * 60 - m) * 60 - s) * 1_000_000);
-    return `(${sign * d},${m},${s},${ms})`;
-  };
   const nSitePlac = next();
   const nSite = next();
   out.push({ n: nSitePlac, text: `IFCLOCALPLACEMENT(${REF(nProjPlac)},${REF(nWcs)})` });
-  const latStr = proj?.lat != null ? toCompound(proj.lat) : '$';
-  const lonStr = proj?.lon != null ? toCompound(proj.lon) : '$';
+  const latStr = proj?.lat != null ? compoundAngle(proj.lat) : '$';
+  const lonStr = proj?.lon != null ? compoundAngle(proj.lon) : '$';
   const elevStr = proj?.siteElevation != null ? N(proj.siteElevation) : '$';
   out.push({ n: nSite, text: `IFCSITE(${S(guid('site_' + projGuid))},$,'Site',$,$,${REF(nSitePlac)},$,$,.ELEMENT.,${latStr},${lonStr},${elevStr},$,$)` });
   out.push({ n: next(), text: `IFCRELAGGREGATES(${S(guid('ragg_site_' + projGuid))},$,$,$,${REF(nProj)},(${REF(nSite)}))` });

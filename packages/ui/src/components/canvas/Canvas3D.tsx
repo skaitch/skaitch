@@ -1,3 +1,7 @@
+import SunControl, { projectSun, type SunTime } from './SunControl';
+import { detailedFurniture, loadFurnitureLibrary, type FurnitureLibrary } from './detailedFurniture';
+import { dressInterior, realisticLight } from './realisticView';
+import WalkMode from './WalkMode';
 import type { IfcWallEntity } from '@skaitch/core/types/ifc';
 import { wallBodyLimits } from '@skaitch/core/lib/wallContinuity';
 import { captureCanvas, nextFrame, type ViewportRef } from '../../lib/viewport';
@@ -10,7 +14,8 @@ import { wallRoofProfile } from '@skaitch/core/lib/wallRoof';
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { buildFurnitureModel } from '@skaitch/core/geometry/furniture3d';
-import { buildOpeningModel } from '@skaitch/core/geometry/opening3d';
+import OpeningControls from './OpeningControls';
+import { interactiveOpening, isOperableModel, openingState, type OpeningRig, type OpeningState } from './openingMotion';
 import * as OBC from '@thatopen/components';
 import * as FRAGS from '@thatopen/fragments';
 import * as WEBIFC from 'web-ifc';
@@ -108,7 +113,37 @@ export function StoreyScopeSwitch({lang,showAllStoreys,setShowAllStoreys}: Pick<
 }
 
 export default function Canvas3D({ viewportRef, sectionToolHost, addItem, updateItem, deleteItems, sectionManaging = false, section2D = false, onViewSection2D, meshes, ifcBuffer, centerOffset, fitCount = 0, items, selection, setSelection, storeyId, cameraViewState, onCameraViewStateChange, hiddenTypes, showBgImage = true, lang, showAllStoreys, setShowAllStoreys, showScopeControl = true }: Props) {
+  const [walking, setWalking] = useState(false);
+  const [quality, setQuality] = useState<string>(() => {
+    try {
+      return localStorage.getItem('skaitch.3d.quality') === 'realistic' ? 'realistic' : 'standard';
+    } catch {
+      return 'standard';
+    }
+  });
+  const [sunTime,setSunTime] = useState<SunTime|null>(null);
+  const project = Object.values(items).find(item=>item.type==='Project');
+  const sun = React.useMemo(()=>projectSun(project,sunTime),[project,sunTime]);
+  const lighting = useRef<ReturnType<typeof realisticLight> | null>(null);
+  const realistic = (quality === 'realistic' || !!sun) && !section2D && !sectionManaging;
+  const [library, setLibrary] = useState<FurnitureLibrary>();
+  const detailed = realistic ? library : undefined;
+  const needsFurniture = realistic && !library && Object.values(items).some(item => item.type === 'Furniture');
+  useEffect(() => {
+    if (!needsFurniture) return;
+    let cancelled = false;
+    loadFurnitureLibrary().then(models => {
+      if (!cancelled) setLibrary(models);
+    }).catch(error => console.warn('Using standard furniture', error));
+    return () => { cancelled = true; };
+  }, [needsFurniture]);
   const containerRef = useRef<HTMLDivElement>(null);
+  const openingStates = useRef(new Map<string, OpeningState>()).current;
+  const rigs = useRef(new Map<string, OpeningRig>()).current;
+  const [openingList, setOpeningList] = useState('');
+  const passable = useCallback((id: string, offset: number, radius: number) =>
+    rigs.get(id)?.canCross(offset, radius), [rigs]);
+  const frontDistance = useCallback(async (point: THREE.Vector2) => (await pickerRef.current?.getFullPick(point))?.distance ?? Infinity, []);
   const selectionRef = useRef<string[]>(selection);
   const thatOpenFitRef = useRef<(() => Promise<void>) | null>(null);
   const sceneRef = useRef<{
@@ -182,7 +217,7 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
 
     let lastReportAt = 0;
     controls.addEventListener('change', () => {
-      if (!onCameraViewStateChange) return;
+      if (!onCameraViewStateChange || sceneRef.current?.controls.enabled === false) return;
       const now = Date.now();
       if (now - lastReportAt < 500) return;
       lastReportAt = now;
@@ -384,7 +419,7 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
 
       // ── Grid: architectural fine grid on light background ────────────────────
       const grids = components.get(OBC.Grids);
-      grids.create(world);
+      grids.create(world).three.name = 'viewer-grid';
 
       // Init uses the bundled WASM; avoid the loader's automatic CDN download.
       const ifcLoader = components.get(OBC.IfcLoader);
@@ -685,7 +720,7 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
       world.camera.controls.addEventListener('update', () => {
         model.useCamera(world.camera.three);
         fragments.core.update();
-        if (!onCameraViewStateChange) return;
+        if (!onCameraViewStateChange || sceneRef.current?.controls.enabled === false) return;
         const now = Date.now();
         if (now - lastReportAt < 500) return;
         lastReportAt = now;
@@ -830,7 +865,7 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
     // Report changes
     let lastReportAt = 0;
     controls.addEventListener('change', () => {
-      if (!onCameraViewStateChange) return;
+      if (!onCameraViewStateChange || sceneRef.current?.controls.enabled === false) return;
       const now = Date.now();
       if (now - lastReportAt < 500) return; // Debounce
       lastReportAt = now;
@@ -1067,6 +1102,25 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
         const picker = pickerRef.current;
         const fragments = fragmentsMgrRef.current;
         if (!picker || !fragments) return;
+        const view = sceneRef.current;
+        const manual = view?.scene.getObjectByName('manual-items');
+        if (detailed && view && manual) {
+          const rect = container.getBoundingClientRect();
+          const ray = new THREE.Raycaster();
+          ray.setFromCamera(new THREE.Vector2(
+            2 * (event.clientX - rect.left) / rect.width - 1,
+            1 - 2 * (event.clientY - rect.top) / rect.height
+          ), view.camera);
+          const furniture = ray.intersectObject(manual, true).find(hit =>
+            itemsRef.current[hit.object.userData.itemId]?.type === 'Furniture');
+          if (furniture) {
+            const front = await picker.getFullPick();
+            if (!front || front.distance > furniture.distance) {
+              setSelection([furniture.object.userData.itemId]);
+              return;
+            }
+          }
+        }
         const hit = await picker.getItemAt();
         if (!hit) { setSelection([]); return; }
         const suffix = `_${hit.localId}`;
@@ -1091,8 +1145,17 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
       mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(mouse, camera);
       const group = scene.getObjectByName('ifc-model');
+      const manual = scene.getObjectByName('manual-items');
+      const intersects = group ? raycaster.intersectObject(group, true) : [];
+      if (manual && detailed) {
+        const first = raycaster.intersectObject(manual, true).find(hit => hit.object instanceof THREE.Mesh);
+        if (first && first.distance < (intersects[0]?.distance ?? Infinity) &&
+            itemsRef.current[first.object.userData.itemId]?.type === 'Furniture') {
+          setSelection([first.object.userData.itemId]);
+          return;
+        }
+      }
       if (!group) return;
-      const intersects = raycaster.intersectObject(group, true);
       for (const hit of intersects) {
         const expressId = hit.object.userData.expressID;
         if (expressId !== undefined) {
@@ -1106,7 +1169,7 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
 
     container.addEventListener('click', onClick);
     return () => container.removeEventListener('click', onClick);
-  }, [ifcBuffer, setSelection, sceneKey]);
+  }, [ifcBuffer, setSelection, sceneKey, detailed]);
 
   // Highlighting selected items (vanilla path only — ThatOpen handles its own highlighting)
   useEffect(() => {
@@ -1157,6 +1220,7 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
       GenericElement: ['IFCCOLUMN', 'IFCBEAM', 'IFCSTAIR', 'IFCSTAIRFLIGHT', 'IFCRAILING', 'IFCRAMP', 'IFCRAMPFLIGHT', 'IFCBUILDINGELEMENTPROXY', 'IFCCHIMNEY', 'IFCPILE', 'IFCDISCRETEACCESSORY', 'IFCELECTRICALELEMENT', 'IFCFLOWTERMINAL', 'IFCFLOWSEGMENT'],
     };
 
+    let cancelled = false;
     visibilityReady.current = (async () => {
       await hider.set(true);
       for (const [type, ifcNames] of Object.entries(TYPE_TO_IFC)) {
@@ -1176,6 +1240,16 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
       if (modelId && roomExpressIds.length > 0) {
         await hider.set(false, { [modelId]: new Set(roomExpressIds) } as any);
       }
+      const model = modelId && fragmentsMgrRef.current?.list.get(modelId);
+      if (model) {
+        const guids = Object.values(items)
+          .filter(item => isOperableModel(item, items) || (item.type === 'Furniture' && detailed?.has(item.model)))
+          .map(item => item.GlobalId);
+        if (guids.length) {
+          const ids = await model.getLocalIdsByGuids(guids);
+          if (!cancelled) await hider.set(false, { [modelId]: new Set(ids.filter(id => id != null)) });
+        }
+      }
       const active=items[storeyId];
       const storeys=classifier.list.get('StoreyIds');
       if(!showAllStoreys && active?.type==='Storey' && storeys?.has(active.GlobalId)) {
@@ -1187,7 +1261,8 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
       }
       await fragmentsMgrRef.current?.core.update(true);
     })();
-  }, [hiddenTypes, ifcBuffer, items, showAllStoreys, storeyId, sceneKey]);
+    return () => { cancelled = true; };
+  }, [hiddenTypes, ifcBuffer, items, showAllStoreys, storeyId, sceneKey, detailed]);
 
   // ThatOpen selection highlighting — sync selection state to fragment highlight pass
   useEffect(() => {
@@ -1293,17 +1368,20 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
     }
 
     const manualGroup = group;
+    rigs.clear();
+    for (const key of openingStates.keys()) if (!items[key]) openingStates.delete(key);
     for (const item of Object.values(items)) {
-      if (!isManual(item.id) && !(item as any).isGenericIfcElement) continue;
+      const furnitureSource = item.type === 'Furniture' && detailed?.get(item.model);
+      const opening = isOperableModel(item, items);
+      if (!opening && !furnitureSource && !isManual(item.id) && !(item as any).isGenericIfcElement) continue;
       if (!isItemInStoreyScope(item,storeyId,showAllStoreys)) continue;
       if (hiddenTypes?.has(item.type)) continue;
       if (isCeilingLikeElement(item) && hiddenTypes?.has('Ceiling')) continue;
 
       // In ThatOpen mode, structural elements are rendered by the IFC engine.
-      // Rooms are the exception: IFCSPACE is hidden above and we draw the editable
-      // room footprint manually to avoid visible volumetric space boxes.
+      // Draw editable room footprints, moving openings and detailed furniture locally.
       if (thatOpenMode) {
-        if (item.type !== 'Technical' && item.type !== 'Column' && item.type !== 'Chimney' && item.type !== 'Room' && !(item.type === 'Wall' && wallRoofProfile(item, items)) && !(item.type === 'Roof' && item.id.startsWith('rf_'))) {
+        if (!opening && !furnitureSource && item.type !== 'Technical' && item.type !== 'Column' && item.type !== 'Chimney' && item.type !== 'Room' && !(item.type === 'Wall' && wallRoofProfile(item, items)) && !(item.type === 'Roof' && item.id.startsWith('rf_'))) {
           continue;
         }
       }
@@ -1321,8 +1399,13 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
         const angle = Math.atan2(-dy, dx);
         const px = x1 + dx * t;
         const py = y1 + dy * t;
-        const groupObj = buildOpeningModel(item as any, wThick);
-        if (!groupObj) continue;
+        if (!opening) continue;
+        const state = openingStates.get(item.id) ?? openingState(item);
+        const rig = interactiveOpening(item, wThick ?? .2, state);
+        if (!rig) continue;
+        openingStates.set(item.id, state);
+        rigs.set(item.id, rig);
+        const groupObj = rig.group;
         groupObj.position.set(px, (sillHeight || 0) + height / 2, -py);
         groupObj.rotation.y = -angle;
 
@@ -1556,7 +1639,9 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
         group.add(body);
       } else if (item.type === 'Furniture') {
         const { x, y, w, d, rotation } = (item as any).geom;
-        const itemGroup = buildFurnitureModel(item as any, { translucentFallback: thatOpenMode });
+        const itemGroup = furnitureSource
+          ? detailedFurniture(item, furnitureSource, selection.includes(item.id))
+          : buildFurnitureModel(item, { translucentFallback: thatOpenMode });
         itemGroup.position.set(x + w / 2, 0, -y - d / 2);
         itemGroup.rotation.y = rotation;
 
@@ -1725,6 +1810,7 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
       }
     }
 
+    setOpeningList(JSON.stringify([...rigs].map(([id,rig])=>[id,rig.fixed])));
     if (renderedManual.length > 0) console.log('[Canvas3D] Manual meshes rendered:', renderedManual);
     scene.add(group);
 
@@ -1751,7 +1837,26 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
         sceneObj.controls.update();
       }
     }
-  }, [items, storeyId, meshes, selection, sceneKey, centerOffset, ifcBuffer, hiddenTypes, showBgImage, showAllStoreys]);
+  }, [items, storeyId, meshes, selection, sceneKey, centerOffset, ifcBuffer, hiddenTypes, showBgImage, showAllStoreys, detailed]);
+  useEffect(() => {
+    if (!realistic || !sceneRef.current) return;
+    const { scene, renderer } = sceneRef.current;
+    const rig = realisticLight(scene, renderer);
+    lighting.current = rig;
+    if (sun) rig.setSun(sun);
+    return () => { rig.dispose(); lighting.current = null; };
+  }, [realistic, !!sun, sceneKey, items, storeyId, showAllStoreys, hiddenTypes, meshes, ifcBuffer, detailed]);
+
+  useEffect(() => {
+    if (sun) lighting.current?.setSun(sun);
+  }, [sun]);
+
+  // Reapply finishes after the manual geometry effect replaces the room meshes.
+  useEffect(() => {
+    if ((!walking && !realistic) || !sceneRef.current) return;
+    return dressInterior(sceneRef.current.scene, items, walking, realistic, selection, !!sun);
+  }, [realistic, !!sun, walking, items, storeyId, meshes, selection, sceneKey, centerOffset, ifcBuffer, hiddenTypes, showBgImage, showAllStoreys, detailed]);
+
 
   useEffect(() => {
     if (!viewportRef || !sceneRef.current || thatOpenLoading || thatOpenError) return;
@@ -1882,6 +1987,32 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
         </div>
       )}
 
+      {sceneRef.current && !thatOpenLoading && !thatOpenError && !sectionManaging && !section2D && (
+        <>
+          <label style={{position:'absolute',top:12,right:12,zIndex:23,display:'flex',alignItems:'center',gap:8,
+            padding:'6px 10px',background:'var(--panel)',color:'var(--ink-3)',border:'1px solid var(--border)',
+            borderRadius:8,boxShadow:'var(--shadow-md)',fontSize:12}}>
+            {lang === 'fr' ? 'Qualité 3D' : '3D quality'}
+            <select value={sun?'realistic':quality} onChange={event => {
+              if (event.target.value === 'standard') setSunTime(null);
+              setQuality(event.target.value);
+              try {
+                localStorage.setItem('skaitch.3d.quality', event.target.value);
+              } catch {
+                // Storage may be disabled in an embedded viewer.
+              }
+            }} style={{background:'var(--bg)',color:'var(--accent)',border:0,borderRadius:4,padding:4,cursor:'pointer'}}>
+              <option value="standard">Standard</option>
+              <option value="realistic">{lang === 'fr' ? 'Réaliste' : 'Realistic'}</option>
+            </select>
+          </label>
+          {project && updateItem && <SunControl project={project} fr={lang==='fr'} update={updateItem}
+            time={sunTime} setTime={setSunTime} sun={sun}/>}
+          <OpeningControls walking={walking} key={openingList} rigs={rigs} items={items} view={sceneRef.current}
+            fr={lang === 'fr'} select={setSelection} frontDistance={frontDistance}/>
+          <WalkMode passable={passable} onWalking={setWalking} key={[sceneKey, storeyId, showAllStoreys, fitCount].join("-")} view={sceneRef.current} items={items} storeyId={storeyId} fr={lang === "fr"}/>
+        </>
+      )}
       <FreeSection toolHost={sectionToolHost} items={items} storeyId={storeyId} managing={sectionManaging} ready={sceneKey}
         loading={thatOpenLoading || !!thatOpenError} getContext={getSectionContext} addItem={addItem} updateItem={updateItem}
         deleteItems={deleteItems} onView2D={onViewSection2D} selection={selection} setSelection={setSelection} is2D={section2D}/>

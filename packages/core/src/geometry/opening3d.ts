@@ -33,6 +33,8 @@ export function buildOpeningModel(item: IfcDoorEntity | IfcWindowEntity, wallThi
     const matName = String((item as any).Material || (item as any).material || '').toUpperCase();
     const isSliding = op.includes('SLIDING') || op.includes('BAY') || rawName.includes('BAIE') || rawName.includes('COULISS');
     const isFixed = op.includes('FIXED') || rawName.includes('FIXE') || rawName.includes('FIXED');
+    groupObj.userData.fixed = isFixed;
+    groupObj.userData.sliding = isSliding;
     const isTiltTurn = op.includes('TILT') || op.includes('TURN') || rawName.includes('OSCILLO') || rawName.includes('BATTANT');
     const isDoubleWin = isDouble || op.includes('DOUBLE') || rawName.includes('DOUBLE') || rawName.includes('2V');
     const isWood = matName.includes('BOIS') || matName.includes('WOOD');
@@ -66,6 +68,8 @@ export function buildOpeningModel(item: IfcDoorEntity | IfcWindowEntity, wallThi
     };
     const addPanel = (panelW: number, panelH: number, x: number, z: number, openAngle = 0, hinge: 'left' | 'right' | 'none' = 'none') => {
       const panel = new THREE.Group();
+      panel.name = 'opening-panel';
+      panel.userData.width = panelW;
       panel.position.set(x, 0, z);
       if (hinge !== 'none') {
         panel.position.x += hinge === 'right' ? panelW / 2 : -panelW / 2;
@@ -74,6 +78,8 @@ export function buildOpeningModel(item: IfcDoorEntity | IfcWindowEntity, wallThi
       const localX = hinge === 'none' ? 0 : (hinge === 'right' ? -panelW / 2 : panelW / 2);
       const rail = Math.min(0.055, Math.max(0.035, panelW * 0.045));
       const depth = Math.max(0.045, frameDepth * 0.42);
+      panel.userData.depth = depth;
+      panel.userData.rail = rail;
       const glassW = Math.max(0.05, panelW - rail * 2.2);
       const glassH = Math.max(0.05, panelH - rail * 2.2);
       const glass = new THREE.Mesh(new THREE.BoxGeometry(glassW, glassH, 0.018), glassPhys);
@@ -106,6 +112,7 @@ export function buildOpeningModel(item: IfcDoorEntity | IfcWindowEntity, wallThi
 
     const innerW = Math.max(0.1, width - outer * 2);
     const innerH = Math.max(0.1, height - outer * 2);
+    groupObj.userData.clearWidth = innerW;
     if (isSliding) {
       addPanel(innerW / 2 + 0.015, innerH, -innerW / 4, -0.015, 0, 'none');
       addPanel(innerW / 2 + 0.015, innerH, innerW / 4, 0.015, 0, 'none');
@@ -145,9 +152,29 @@ export function buildOpeningModel(item: IfcDoorEntity | IfcWindowEntity, wallThi
     rf.position.x = width / 2 - frameThick / 2;
     groupObj.add(rf);
 
+    // The leaf origin is its centre, not the hinge. Both levers point inward.
+    const addHandles = (leaf: THREE.Mesh<THREE.BoxGeometry>, latchSide: number) => {
+      const { width: span, depth } = leaf.geometry.parameters;
+      const x = latchSide * (span / 2 - Math.min(0.08, span / 4));
+      const y = Math.min(1, height / 2) - height / 2;
+      const length = Math.min(0.12, span / 3);
+      const metal = new THREE.MeshStandardMaterial({ color: 0xbfc4c8, metalness: 0.65, roughness: 0.32 });
+      for (const face of [-1, 1]) {
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.045, 12), metal);
+        stem.name = 'door-handle-stem';
+        stem.rotation.x = Math.PI / 2;
+        stem.position.set(x, y, face * (depth / 2 + 0.0225));
+        const lever = new THREE.Mesh(new THREE.BoxGeometry(length, 0.02, 0.02), metal);
+        lever.name = 'door-handle';
+        lever.position.set(x - latchSide * (length / 2 - 0.01), y, face * (depth / 2 + 0.045));
+        leaf.add(stem, lever);
+      }
+    };
+
     // Panneau de porte (avec animation d'ouverture)
     if (op === 'ROLLINGUP' || op === 'SECTIONAL' || op === 'TILT_UP') {
       const leaf = new THREE.Mesh(new THREE.BoxGeometry(width - frameThick * 2, height - frameThick, 0.04), frameMat);
+      leaf.name = 'lifting-leaf';
       groupObj.add(leaf);
     } else if (isDouble && !op.includes('SLIDING')) {
       const side = Number((item as any).geom.side ?? 1) >= 0 ? 1 : -1;
@@ -155,9 +182,11 @@ export function buildOpeningModel(item: IfcDoorEntity | IfcWindowEntity, wallThi
       for (const hinge of [-1, 1]) {
         const pivot = new THREE.Group();
         pivot.position.x = hinge * (width / 2 - frameThick);
+        pivot.name = 'opening-panel';
         pivot.rotation.y = -hinge * side * Math.PI / 2;
         const leaf = new THREE.Mesh(new THREE.BoxGeometry(leafW, height - frameThick, 0.04), doorMat);
         leaf.position.x = -hinge * leafW / 2;
+        addHandles(leaf, -hinge);
         pivot.add(leaf);
         groupObj.add(pivot);
       }
@@ -168,6 +197,7 @@ export function buildOpeningModel(item: IfcDoorEntity | IfcWindowEntity, wallThi
       const angleOpen = (isRight ? -1 : 1) * side * Math.PI / 2;
       const pivot = new THREE.Group();
       pivot.position.x = isRight ? width / 2 - frameThick : -width / 2 + frameThick;
+      pivot.name = 'opening-panel';
       pivot.rotation.y = angleOpen;
 
       const leafW = width - frameThick * 2;
@@ -175,16 +205,7 @@ export function buildOpeningModel(item: IfcDoorEntity | IfcWindowEntity, wallThi
       leaf.position.x = isRight ? -leafW / 2 : leafW / 2;
       pivot.add(leaf);
 
-      // Poignée
-      const handleMat = new THREE.MeshPhongMaterial({ color: 0xcccccc });
-      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.02, 0.03), handleMat);
-      const hx = isRight ? (-leafW + 0.08) : (leafW - 0.08);
-      handle.position.set(hx, -0.1, 0.04);
-      leaf.add(handle);
-      const handle2 = handle.clone();
-      handle2.position.z = -0.04;
-      leaf.add(handle2);
-
+      addHandles(leaf, isRight ? -1 : 1);
       groupObj.add(pivot);
     } else {
       // Porte coulissante

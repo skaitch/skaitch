@@ -24,6 +24,7 @@ import { readSkaitchFile, writeSkaitchFile, SKAITCH_EXTENSION, SKAITCH_MIME } fr
 import { makeT, resolveLanguage } from '@skaitch/core/data/i18n';
 import LanguageSelect from './components/LanguageSelect';
 import { guid } from '@skaitch/core/data/starter';
+import NorthPicker, { NorthArrow } from './components/canvas/NorthPicker';
 import Canvas2D from './components/canvas/Canvas2D';
 import PlanImageUpload, { vectorOriginSources } from './components/panels/PlanImageUpload';
 import Canvas3D, { StoreyScopeSwitch } from './components/canvas/Canvas3D';
@@ -173,8 +174,10 @@ function Editor({ platform }: { platform: SkaitchPlatform }) {
   const [tool, setTool] = useState<ToolType>(uiState.tool || 'select');
   const viewportRef = useRef<ViewportApi | null>(null);
   const [showAllStoreys,setShowAllStoreys] = useState(false);
+  const [settingNorth,setSettingNorth] = useState<'angle'|'points'|null>(null);
   const [view, setView] = useState<ViewType>(uiState.view && (uiState.view as string) !== 'sketch' ? uiState.view : '2d');
   useEffect(() => { if (view !== '3d' && view !== 'section') setSectionManaging(false); }, [view]);
+  useEffect(() => { if (view !== '2d' || tool !== 'select') setSettingNorth(null); }, [view,tool]);
   const [focusStorey, setFocusStorey] = useState(uiState.focusStorey || 'sty_A0');
   const [droppedPlan, setDroppedPlan] = useState<{ file: File; storeyId: string } | null>(null);
   const [planDragOver, setPlanDragOver] = useState(false);
@@ -1244,11 +1247,21 @@ function Editor({ platform }: { platform: SkaitchPlatform }) {
             </div>
           </div>
 
+          {settingNorth && view==='2d' && proj && <NorthPicker key={settingNorth} quick={settingNorth==='points'} angle={proj.northAngle ?? 0} fr={lang==='fr'}
+            close={()=>setSettingNorth(null)} save={northAngle=>{updateItem(proj.id,{northAngle});setSettingNorth(null);}}/>}
+
           {/* Compass + minimap — top right */}
           <div className="viewport-overlay top-right viewport-navigation" style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-end' }}>
             <div style={{display:'flex',gap:8,alignItems:'flex-start'}}>
               {(view==='3d' || view==='2d') && <StoreyScopeSwitch lang={lang} showAllStoreys={showAllStoreys} setShowAllStoreys={setShowAllStoreys}/>}
-              <div className="compass"><span className="arrow" /></div>
+              {view==='2d' && proj && <button type="button" className="compass"
+                title={(lang==='fr'?'Orienter le nord':'Set north')+' · '+(proj.northAngle??0)+'°'}
+                aria-label={lang==='fr'?'Orienter le nord':'Set north'} onClick={()=>{setTool('select');setSettingNorth('angle');}}
+                style={{cursor:'pointer',padding:0}}>
+                <svg width="36" height="36" viewBox="-18 -18 36 36" aria-hidden="true" color="var(--accent)">
+                  <NorthArrow x={0} y={0} angle={proj.northAngle ?? 0} length={15} gap={9} offset={3}/>
+                </svg>
+              </button>}
             </div>
             <Minimap items={items} storeyId={focusStorey} />
             <div ref={setSectionToolHost} />
@@ -1287,6 +1300,14 @@ function Editor({ platform }: { platform: SkaitchPlatform }) {
         </div>
       ) : (
         <PropertiesPane
+          pickingNorth={settingNorth==='points'}
+          onPickNorth={storeyId=>{
+            if (settingNorth==='points') { setSettingNorth(null); return; }
+            if (storeyId) setFocusStorey(storeyId);
+            setView('2d');
+            setTool('select');
+            setSettingNorth('points');
+          }}
           items={items} selection={selection} updateItem={updateItem}
           addItem={addItem} deleteItems={deleteItems}
           tool={tool} setTool={setTool}

@@ -33,6 +33,8 @@ interface Props {
   updateItem: (id: string, patch: Partial<IfcEntity> | ((prev: IfcEntity) => Partial<IfcEntity>)) => void;
   addItem:    (it: IfcEntity) => void;
   deleteItems:(ids: string[]) => void;
+  pickingNorth?: boolean;
+  onPickNorth?: (storeyId?: string) => void;
   tool: string;
   setTool: (t: any) => void;
   t: (k: string) => string;
@@ -355,7 +357,7 @@ function PRow({ k, v }: { k: string; v: string | number | boolean }) {
 
 // ── Main component ─────────────────────────────────────────────────────────────
 export default function PropertiesPane({
-  items, selection, updateItem, addItem, deleteItems, tool, setTool, t, lang, openSettings, onCollapse, fullCatalogue = [], replaceItems, surveyInbox,
+  items, selection, updateItem, addItem, deleteItems, tool, setTool, pickingNorth, onPickNorth, t, lang, openSettings, onCollapse, fullCatalogue = [], replaceItems, surveyInbox,
 }: Props) {
   const [catalogueOpen, setCatalogueOpen] = useState(false);
   const [lastItemId, setLastItemId] = useState<string | null>(null);
@@ -437,6 +439,26 @@ export default function PropertiesPane({
   // ── Single selection ─────────────────────────────────────────────────────────
   const it = items[selection[0]];
   if (!it) return null;
+  const project = ['Building','Storey','Project'].includes(it.type)
+    ? Object.values(items).find(item => item.type === 'Project') : undefined;
+  const pickLabel = fr ? 'Orienter le nord avec deux points' : 'Set north with two points';
+  const northField = project && (
+    <Row label={fr ? 'Orientation nord' : 'North orientation'}>
+      <div style={{display:'flex', alignItems:'center', gap:6, minWidth:0}}>
+        <Num value={project.northAngle ?? 0} step={0.01} unit="°"
+          onChange={northAngle=>updateItem(project.id,{northAngle})}/>
+        {onPickNorth && <button type="button" className={pickingNorth?'btn ghost on':'btn ghost'}
+          title={pickLabel} aria-label={pickLabel} aria-pressed={!!pickingNorth}
+          onClick={()=>onPickNorth(it.type==='Storey'?it.id:undefined)}
+          style={{padding:'0 8px',height:26,flexShrink:0,background:pickingNorth?'var(--ink)':'transparent',color:pickingNorth?'var(--bg)':'inherit'}}>
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
+            <circle cx="4" cy="16" r="2.5"/><path d="M6 14 16 4M8 4h8v8"/>
+          </svg>
+        </button>}
+      </div>
+    </Row>
+  );
+
 
   const g = (it as any).geom;
   // Match logic: find catalogue template
@@ -1734,6 +1756,7 @@ export default function PropertiesPane({
                   <Row label={makeT(lang)("Opacity")}>
                     <input type="range" min="0" max="1" step="0.05" value={g.plan.opacity} onChange={(e) => upd('geom.plan.opacity', parseFloat(e.target.value))} />
                   </Row>
+                  {northField}
                   <Row label={makeT(lang)("Scale")}>
                     <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                       <Num value={g.plan.scale} onChange={(v) => upd('geom.plan.scale', v)} step={0.0001} unit="" />
@@ -1899,14 +1922,12 @@ export default function PropertiesPane({
                 <span className="unit">m</span>
               </Row>
               <Row2 label={makeT(lang)("Site address")}><input value={proj?.siteAddress || ''} placeholder="ex: 1 rue de la Paix, Paris" onChange={(e) => updProj('siteAddress', e.target.value)} /></Row2>
-              <Row label={makeT(lang)("North (°)")}>
-                <input className="mono" type="number" value={proj?.northAngle ?? 0} onChange={(e) => updProj('northAngle', parseFloat(e.target.value) || 0)} />
-                <span className="unit">°</span>
-              </Row>
+              {northField}
             </>);
           })()}
 
           {it.type === 'Project' && (<>
+            {northField}
             <Row2 label={makeT(lang)("Long name")}><input value={(it as any).longName || ''} onChange={(e) => upd('longName', e.target.value)} /></Row2>
             <Row label={makeT(lang)("Phase")}><input value={(it as any).phase || ''} onChange={(e) => upd('phase', e.target.value)} /></Row>
           </>)}

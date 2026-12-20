@@ -1,3 +1,5 @@
+import { decimalAngle } from './siteAngle.js';
+import { northAngle } from '../lib/solar.js';
 import { createRequire } from 'node:module';
 import * as WebIFC from 'web-ifc';
 import type {
@@ -977,21 +979,35 @@ export async function importIFCBuffer(
     northAngle: 0, units: { length: 'm', area: 'm²', volume: 'm³' },
   } as IfcProjectEntity;
 
+  // Read the model context only. A drawing context can have its own axes.
+  const contexts = projLine['RepresentationContexts'];
+  if (Array.isArray(contexts)) for (const reference of contexts) {
+    const contextId = getRef(reference);
+    if (!contextId) continue;
+    const context = api.GetLine(mid, contextId, false);
+    if (coordNum(context?.CoordinateSpaceDimension) !== 3) continue;
+    const direction = getRef(context.TrueNorth);
+    if (!direction) continue;
+    const ratios = api.GetLine(mid, direction, false)?.DirectionRatios;
+    if (!Array.isArray(ratios) || ratios.length < 2) continue;
+    const [x,y] = ratios.map(coordNum);
+    if (Math.hypot(x,y) > 0) {
+      (items[projId] as IfcProjectEntity).northAngle = +northAngle(x,y).toFixed(6) % 360;
+      break;
+    }
+  }
+
   // Read geographic data from IFCSITE
   try {
     const siteIds = vecToArray(api.GetLineIDsWithType(mid, WebIFC.IFCSITE, false));
     if (siteIds.length > 0) {
       const siteLine = api.GetLine(mid, siteIds[0], false) as Record<string, unknown>;
-      const fromCompound = (arr: unknown[]): number => {
-        const nums = arr.map(coordNum);
-        const sign = nums[0] < 0 ? -1 : 1;
-        return sign * (Math.abs(nums[0]) + (nums[1] ?? 0) / 60 + (nums[2] ?? 0) / 3600 + (nums[3] ?? 0) / 3_600_000_000);
-      };
-      const refLat = siteLine['RefLatitude'];
-      const refLon = siteLine['RefLongitude'];
+      const unwrap = (field:unknown) => field && typeof field==='object' && 'value' in field ? field.value : field;
+      const refLat = unwrap(siteLine['RefLatitude']);
+      const refLon = unwrap(siteLine['RefLongitude']);
       const refElev = siteLine['RefElevation'];
-      if (Array.isArray(refLat) && refLat.length >= 2) (items[projId] as IfcProjectEntity).lat = fromCompound(refLat);
-      if (Array.isArray(refLon) && refLon.length >= 2) (items[projId] as IfcProjectEntity).lon = fromCompound(refLon);
+      if (Array.isArray(refLat) && refLat.length >= 2) (items[projId] as IfcProjectEntity).lat = decimalAngle(refLat.map(coordNum));
+      if (Array.isArray(refLon) && refLon.length >= 2) (items[projId] as IfcProjectEntity).lon = decimalAngle(refLon.map(coordNum));
       if (refElev != null) (items[projId] as IfcProjectEntity).siteElevation = coordNum(refElev) * scale;
       const siteAddr = attrStr(siteLine, 'Description');
       if (siteAddr) (items[projId] as IfcProjectEntity).siteAddress = siteAddr;
