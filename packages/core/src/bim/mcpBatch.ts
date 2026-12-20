@@ -66,7 +66,7 @@ export function computeMcpBatch(input: unknown, items: ItemsMap, storeyId: strin
   // Report the whole target storey so the next round can compare with the source inventory.
   const storeyCounts = { Wall: 0, Door: 0, Window: 0, Furniture: 0 };
   for (const item of Object.values(next)) {
-    if (item.parentId === storeyId && Object.hasOwn(storeyCounts, item.type)) {
+    if (item.parentId === storeyId && Object.prototype.hasOwnProperty.call(storeyCounts, item.type)) {
       storeyCounts[item.type as keyof typeof storeyCounts]++;
     }
   }
