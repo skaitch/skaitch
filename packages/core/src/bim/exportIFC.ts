@@ -1,3 +1,4 @@
+import { quantityWriter } from './baseQuantities.js';
 import * as THREE from 'three';
 import { photosForElement, SURVEY_PSET, surveyPsetProps } from '../survey/reconstruct.js';
 import { surveyPhotoPath } from '../survey/ifcPhotos.js';
@@ -497,6 +498,11 @@ export function exportIFC(items: ItemsMap): string {
   // Restart clean — use a Map so we can insert #1 after
   reset();
   const out: Line[] = [];
+  const quantities = quantityWriter(items, text => {
+    const n = next();
+    out.push({ n, text });
+    return n;
+  });
 
   // ── #1 Geometric context ───────────────────────────────────────────────────
   const nCtx  = next(); // 1
@@ -617,6 +623,7 @@ export function exportIFC(items: ItemsMap): string {
       OccupancyNumber: sp.occupancy,
     });
     writeSurveyPset(out, items, sp, nSp);
+    quantities(sp, nSp);
     spaceNs.push(nSp);
     spaceNMap[sp.id] = nSp;
     const key = sp.parentId!;
@@ -654,6 +661,7 @@ export function exportIFC(items: ItemsMap): string {
       ThermalTransmittance: wall.ThermalTransmittance ?? (wall as any).uValue,
     });
     writeSurveyPset(out, items, wall, nW);
+    quantities(wall, nW);
     // Axis curve (2D centre line)
     const nP1 = writePoint2D(out, 0, 0);
     const nP2 = writePoint2D(out, len, 0);
@@ -733,6 +741,7 @@ export function exportIFC(items: ItemsMap): string {
       OperationType: leafless ? 'NONE' : operationType,
     });
     writeSurveyPset(out, items, door, nD);
+    quantities(door, nD);
     doorNs.push(nD);
     (doorByStorey[door.parentId!] ??= []).push(nD);
   }
@@ -762,6 +771,7 @@ export function exportIFC(items: ItemsMap): string {
       ThermalTransmittance: win.ThermalTransmittance ?? win.uValue,
     });
     writeSurveyPset(out, items, win, nWin);
+    quantities(win, nWin);
     winNs.push(nWin);
     (winByStorey[win.parentId!] ??= []).push(nWin);
   }
@@ -811,6 +821,7 @@ export function exportIFC(items: ItemsMap): string {
     const predefined = isColumn ? 'COLUMN' : 'NOTDEFINED';
     const objectType = isColumn ? '$' : S(({ fireplace: 'Fireplace', stove: 'Stove', flue: 'Flue' } as const)[item.kind]);
     out.push({ n: element, text: `${entity}(${S(item.GlobalId)},$,${S(item.Name || item.name)},$,${objectType},${REF(placement)},${REF(shape)},$,.${predefined}.)` });
+    if (isColumn) quantities(item, element);
     if (isColumn) writePset(out, item.GlobalId, element, 'Pset_ColumnCommon', { Reference: item.geom.shape === 'circle' ? `Ø${Math.round(item.geom.w * 1000)}` : `${Math.round(item.geom.w * 1000)}x${Math.round(item.geom.d * 1000)}`, LoadBearing: true });
     else writePset(out, item.GlobalId, element, 'Pset_ChimneyCommon', { Reference: ({ fireplace: 'Fireplace', stove: 'Stove', flue: 'Flue' } as const)[item.kind] });
     if (item.Material) writePset(out, item.GlobalId, element, 'Pset_skAItch', { Material: item.Material });
@@ -855,6 +866,7 @@ export function exportIFC(items: ItemsMap): string {
         Reference: g.roofType,
       });
     }
+    quantities(it, nEl);
     (shellByStorey[it.parentId!] ??= []).push(nEl);
   }
 

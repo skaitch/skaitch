@@ -1,3 +1,4 @@
+import { quantityWriter } from './baseQuantities.js';
 import * as THREE from 'three';
 import { buildStair, slabOpenings, stairComponents, validateStairOpenings } from '../lib/stairGeometry.js';
 import { buildOpeningModel } from '../geometry/opening3d.js';
@@ -213,6 +214,7 @@ export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, cen
   // Rectangular prism (w × d footprint, h tall) as SweptSolid → IFCPRODUCTDEFINITIONSHAPE
   // Triangulated face sets only exist in IFC4: older files keep the swept-solid proxies below.
   const isIfc4 = /FILE_SCHEMA\s*\(\s*\(\s*'IFC4/i.test(stepText);
+  const quantities = quantityWriter(items, emit, true, isIfc4);
 
   /**
    * Body from one of the editor's three.js models (Y up, metres) in the element's placement frame
@@ -783,6 +785,7 @@ export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, cen
     }
   }
 
+  const resetQuantities = new Set<string>();
   let nulledCount = 0;
   for (const [id, ent] of lineIndex) {
     if (!MANAGED_IFC_TYPES.has(ent.type)) continue;
@@ -793,10 +796,42 @@ export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, cen
     const a = splitArgs(ent.args);
     if (a.length >= 7) {
       a[5] = '$'; a[6] = '$'; patchLine(id, a);
+      resetQuantities.add(id);
       nulledCount++;
     }
   }
   if (nulledCount > 0) console.log(`[patchIFC] Nulled ${nulledCount} elements`);
+
+  // Opening changes affect both the original host and the current one.
+  const hostByOpening = new Map<string, string>();
+  for (const ent of lineIndex.values()) {
+    if (ent.type !== 'IFCRELVOIDSELEMENT') continue;
+    const args = splitArgs(ent.args);
+    if (args[4] && args[5]) hostByOpening.set(args[5].slice(1), args[4].slice(1));
+  }
+  const changedHosts = new Set<string>();
+  const changedSlabs = new Set<string>();
+  function markOriginalHost(id: string) {
+    const opening = openingByFillerExpId.get(id) ?? findOpeningViaPlacement(id);
+    const host = opening && hostByOpening.get(opening);
+    if (host) changedHosts.add(host);
+  }
+  for (const id of resetQuantities) {
+    const type = lineIndex.get(id)?.type;
+    if (type === 'IFCDOOR' || type === 'IFCWINDOW') markOriginalHost(id);
+  }
+  for (const item of Object.values(items)) {
+    if (item.type === 'Stair' && item.geom.opening && (!existingExpId(item) || wasEdited(item))) {
+      changedSlabs.add(item.geom.opening.slabId);
+    }
+    if (item.type !== 'Door' && item.type !== 'Window') continue;
+    const id = existingExpId(item);
+    if (id && !wasEdited(item)) continue;
+    if (id) markOriginalHost(id);
+    const host = items[item.geom.wallId];
+    const hostId = host && existingExpId(host);
+    if (hostId) changedHosts.add(hostId);
+  }
 
   // ── Cases 1 & 2: update existing / inject new elements ─────────────��─────────
   interface Bucket { contained: number[]; spaces: number[] }
@@ -842,6 +877,13 @@ export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, cen
     const expId    = existingExpId(item);
     const storeyId = item.parentId ?? '';
     const parentPlacId = storeyPlacIds[storeyId] ?? defaultStoreyPlacId;
+
+    const hostChanged = expId && item.type === 'Wall' && (changedHosts.has(expId) ||
+      (item.geom.roofIds ?? [item.geom.roofId ?? '']).some(id => wasEdited(items[id])));
+    const slabChanged = item.type === 'Slab' && changedSlabs.has(item.id);
+    if (expId && (wasEdited(item) || hostChanged || slabChanged) && quantities(item, Number(expId))) {
+      resetQuantities.add(expId);
+    }
 
     switch (item.type) {
 
@@ -900,6 +942,7 @@ export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, cen
         {
           const wallShape = wallShapeWithOpenings(w.id, len, thickness, height);
           const id = emit(`IFCWALL(${S(w.GlobalId)},$,${S(w.name)},$,$,${REF(wallPlac)},${REF(wallShape)},$)`);
+          quantities(item, id);
           newExpIds.set(w.id, String(id));
           getBucket(storeyId).contained.push(id);
         }
@@ -1003,6 +1046,7 @@ export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, cen
           const dShape = (wallPlacId !== null && hostWall ? openingModel(d, hostWall.geom.thickness ?? 0.2, width, height) : null)
             ?? frameProxyShape(width, height, 0.08, false, { hinge: doorHinge, side: doorSide, angle: doorOp === 'ROLLINGUP' || doorOp === 'USERDEFINED' ? 0 : Math.PI / 7 }, [0.22, 0.24, 0.26], [0.55, 0.38, 0.23], true);
           const id = emit(`IFCDOOR(${S(d.GlobalId)},$,${S(d.name)},$,$,${REF(dPlac)},${REF(dShape)},$,${N(height * uf)},${N(width * uf)},.DOOR.,.${doorOp}.,${doorOp === 'USERDEFINED' ? S(d.OperationType) : '$'})`);
+          quantities(item, id);
           newExpIds.set(d.id, String(id));
           const oid = emit(`IFCOPENINGELEMENT(${S(guid(`op_${d.id}`))},$,${S(d.name + ' Vide')},$,$,${REF(oPlac)},$,$,.OPENING.)`);
           const hostExpId = resolveExpId(d.geom.wallId);
@@ -1137,6 +1181,7 @@ export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, cen
           const wShape = (wallPlacId !== null && hostWall ? openingModel(w, hostWall.geom.thickness ?? 0.2, width, height) : null)
             ?? frameProxyShape(width, height, 0.08, true, wLeaves);
           const id = emit(`IFCWINDOW(${S(w.GlobalId)},$,${S(w.name)},$,$,${REF(wPlac)},${REF(wShape)},$,${N(height * uf)},${N(width * uf)},.WINDOW.,.${winPartitioning}.,$)`);
+          quantities(item, id);
           newExpIds.set(w.id, String(id));
           const oid = emit(`IFCOPENINGELEMENT(${S(guid(`op_${w.id}`))},$,${S(w.name + ' Vide')},$,$,${REF(oPlac)},$,$,.OPENING.)`);
           const hostExpId = resolveExpId(w.geom.wallId);
@@ -1166,6 +1211,7 @@ export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, cen
           patchGeom(expId, placement, shape);
         } else {
           const id = emit(`IFCSPACE(${S(r.GlobalId)},$,${S(r.name)},$,$,${REF(placement)},${REF(shape)},$,.ELEMENT.,.INTERNAL.,$)`);
+          quantities(item, id);
           getBucket(storeyId).spaces.push(id);
         }
         break;
@@ -1200,6 +1246,7 @@ export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, cen
           const local = (polygon as [number, number][]).map(([x, y]) => [x - px, y - py] as [number, number]);
           const sShape = polyShape(local, thickness, [0.68, 0.52, 0.36], holes);
           const id = emit(`IFCSLAB(${S(sl.GlobalId)},$,${S(sl.name)},$,$,${REF(sPlac)},${REF(sShape)},$,.FLOOR.)`);
+          quantities(item, id);
           getBucket(storeyId).contained.push(id);
         }
         break;
@@ -1252,6 +1299,7 @@ export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, cen
         const shape = roofShape(rf.geom, px, py);
         if (shape === null) break;
         const id = emit(`IFCROOF(${S(rf.GlobalId)},$,${S(rf.name)},$,$,${REF(rPlac)},${REF(shape)},$,.${predef}.)`);
+        quantities(item, id);
         newExpIds.set(rf.id, String(id));
         getBucket(storeyId).contained.push(id);
         break;
@@ -1311,6 +1359,7 @@ export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, cen
           ? emit(isIfc4 ? `IFCCOLUMN(${head},$,${REF(placement)},${REF(shape)},$,.COLUMN.)` : `IFCCOLUMN(${head},$,${REF(placement)},${REF(shape)},$)`)
           : emit(isIfc4 ? `IFCCHIMNEY(${head},${S(({ fireplace: 'Fireplace', stove: 'Stove', flue: 'Flue' } as const)[item.kind])},${REF(placement)},${REF(shape)},$,.NOTDEFINED.)`
             : `IFCBUILDINGELEMENTPROXY(${head},'Chimney',${REF(placement)},${REF(shape)},$,$)`);
+        if (item.type === 'Column') quantities(item, id);
         newExpIds.set(item.id, String(id));
         getBucket(storeyId).contained.push(id);
         break;
@@ -1439,6 +1488,51 @@ export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, cen
       emit(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${S(guid(`rel_c_${storeyId}`))},$,$,$,(${bkt.contained.map(REF).join(',')}),#${expId})`);
     if (bkt.spaces.length > 0)
       emit(`IFCRELAGGREGATES(${S(guid(`rel_a_${storeyId}`))},$,$,$,#${expId},(${bkt.spaces.map(REF).join(',')}))`);
+  }
+
+  // Detach only changed products. Imported sets and individual measures can be shared.
+  if (resetQuantities.size) {
+    const removed = new Set<string>();
+    const candidates = new Set<string>();
+    for (const [id, ent] of lineIndex) {
+      if (ent.type !== 'IFCRELDEFINESBYPROPERTIES') continue;
+      const args = splitArgs(ent.args);
+      const setId = args[5]?.slice(1);
+      const set = lineIndex.get(setId);
+      if (set?.type !== 'IFCELEMENTQUANTITY') continue;
+      if (!/^'(?:Qto_\w+)?BaseQuantities'$/i.test(splitArgs(set.args)[2])) continue;
+      const refs = args[4].match(/#\d+/g) ?? [];
+      const kept = refs.filter(ref => !resetQuantities.has(ref.slice(1)));
+      if (kept.length === refs.length) continue;
+      if (kept.length) {
+        args[4] = '(' + kept.join(',') + ')';
+        patchLine(id, args);
+      } else {
+        removed.add(id);
+        candidates.add(setId);
+      }
+    }
+
+    // Only delete orphaned sets and measures, including when several links were removed.
+    if (candidates.size) {
+      const measures = new Set<string>();
+      for (const id of candidates) {
+        for (const ref of splitArgs(lineIndex.get(id)!.args)[5].match(/#\d+/g) ?? []) {
+          measures.add(ref.slice(1));
+        }
+      }
+      for (const group of [candidates, measures]) {
+        for (const [id, ent] of lineIndex) {
+          if (removed.has(id)) continue;
+          for (const ref of ent.args.match(/#\d+/g) ?? []) group.delete(ref.slice(1));
+        }
+        for (const id of group) if (lineIndex.has(id)) removed.add(id);
+      }
+    }
+    for (const id of removed) {
+      const { start, end } = lineIndex.get(id)!;
+      patches.push({ start, end, replacement: '' });
+    }
   }
 
   // ── Apply patches back-to-front (preserves string offsets) ──────────────────
