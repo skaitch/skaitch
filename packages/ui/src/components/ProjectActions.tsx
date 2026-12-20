@@ -8,7 +8,7 @@ const FORMATS = [
   ['ifc', 'IFC4 BIM Model', 'Standard BIM exchange'],
   ['dxf', 'AutoCAD 2D Drawing', 'DXF vector drawing'],
   ['json', 'BIM JSON Database', 'Complete JSON structure'],
-  ['bimwiq-ia', 'bimwiq JSON', 'Walls, doors and windows'],
+  ['bimwiq-ia', 'BIMWIQ JSON (skAItch+)', 'Walls, rooms, openings and heights'],
   ['sheets', 'Sheets (PDF)', 'Every sheet at scale, vector'],
   ['pdf', 'PDF Floorplan', 'A4 printable layout'],
   ['png', 'High-Res PNG Image', '2D floorplan capture'],
