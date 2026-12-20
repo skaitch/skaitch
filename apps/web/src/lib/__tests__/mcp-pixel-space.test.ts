@@ -48,3 +48,14 @@ it('exposes pixel_space wherever coordinates_in_pixels is accepted', () => {
     if (props.coordinates_in_pixels) expect(props.pixel_space, tool.name).toMatchObject({ enum: ['plan', 'image'] });
   }
 });
+
+it('never silently assigns 20 cm on a storey with a plan, even in world coordinates', () => {
+  const wall = (thickness?: unknown) => computeMcpModel('create_wall', {
+    start_point: [0, 0], end_point: [4, 0], thickness,
+  }, items, 's', []);
+  for (const invalid of [undefined, null, 0, -1, 'unknown', true, [0.2]]) {
+    expect(wall(invalid).result).toMatchObject({ error: expect.stringContaining('thickness') });
+    expect(wall(invalid).changes).toHaveLength(0);
+  }
+  expect(wall(0.073).result).toMatchObject({ thickness: 0.073 });
+});

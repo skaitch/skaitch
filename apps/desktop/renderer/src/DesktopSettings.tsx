@@ -4,9 +4,10 @@ import type { SettingsSlotProps } from '@skaitch/ui/platform';
 import type { AiConfig } from '@skaitch/core/types/ifc';
 import SettingsModal from '@skaitch/ui/components/SettingsModal';
 import type { DesktopMcpStatus } from './desktop';
-import { PROVIDERS } from '@skaitch/core/ai/providers';
+import { ASSISTANT_RENDERER, assistantRenderer, PROVIDERS, VISION_PROVIDERS, VISUALIZER_PROVIDERS } from '@skaitch/core/ai/providers';
 import { findCredential, localAiEndpoint } from '@skaitch/core/lib/aiCredentialTarget';
-import { publicAi } from './aiService';
+import { publicAi, publicRender } from './aiService';
+import ModelRole from './ModelRole';
 import { effortChoices, type ModelCapabilities } from '@skaitch/core/types/ai';
 
 function useMcpStatus(open: boolean) {
@@ -107,18 +108,11 @@ export default function DesktopSettings(props: SettingsSlotProps) {
 
 type KeyStorage = 'keychain' | 'basic_text' | 'unavailable';
 
-/** Provider, model and key for the built-in chat. The key goes straight to the main process. */
+/** The three AI roles, each with the same fields. Keys go straight to the main process. */
 function AiSection({ open, ai, setAi, lang }: SettingsSlotProps) {
   const fr = lang === 'fr';
+  const bridge = window.skaitchDesktop?.ai;
   const [storage, setStorage] = useState<KeyStorage | null>(null);
-  const [draftKey, setDraftKey] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const [models, setModels] = useState<string[]>([]);
-  const provider = PROVIDERS.find(p => p.id === ai.provider) ?? PROVIDERS[0];
-  const local = localAiEndpoint(ai.provider, ai.baseUrl);
-  const saved = findCredential(ai.credentials, 'chat', ai.provider, ai.baseUrl);
-
   useEffect(() => {
     if (!open) return;
     let active = true;
@@ -129,44 +123,15 @@ function AiSection({ open, ai, setAi, lang }: SettingsSlotProps) {
     }).catch(() => {});
     return () => { active = false; };
   }, [open, setAi]);
+  const storeKey = async (provider: string, baseUrl: string | undefined, secret: string, role: 'chat' | 'render' = 'chat') => {
+    const credentials = await bridge.setKey(provider, baseUrl, secret, role);
+    setAi(previous => ({ ...previous, credentials }));
+  };
+  const seconds = (ms: number) => (ms / 1000).toFixed(1);
 
-  const run = async (task: () => Promise<string>) => {
-    setBusy(true); setMessage(null);
-    try { setMessage({ ok: true, text: await task() }); }
-    catch (error) { setMessage({ ok: false, text: (error as Error).message }); }
-    finally { setBusy(false); }
-  };
-  const fetchModels = async (config = ai) => {
-    const list = await window.skaitchDesktop.ai.request<string[]>('models', { ai: publicAi({ ...config, model: config.model || 'list' }) });
-    setModels(list);
-    adoptListedModel(list);
-    return list;
-  };
-  // A provider without a default model (e.g. OpenAI Compatible) starts with an empty model; the
-  // select then shows the first listed entry without it being chosen, so pick it explicitly.
-  const adoptListedModel = (list: string[]) => {
-    if (list.length) setAi(previous => previous.model && list.includes(previous.model) ? previous : { ...previous, model: list[0] });
-  };
-  const saveKey = (secret: string) => run(async () => {
-    const keys = await window.skaitchDesktop.ai.setKey(ai.provider, ai.baseUrl, secret);
-    setAi(previous => ({ ...previous, credentials: keys }));
-    setDraftKey('');
-    if (!secret) { setModels([]); return fr ? 'Clé supprimée.' : 'Key deleted.'; }
-    // A new key unlocks the provider's model list: refresh it right away.
-    const list = await fetchModels({ ...ai, credentials: keys }).catch(() => null);
-    return list ? (fr ? `Clé enregistrée, ${list.length} modèles disponibles.` : `Key saved, ${list.length} models available.`) : (fr ? 'Clé enregistrée.' : 'Key saved.');
-  });
-  const [testId, setTestId] = useState<string | null>(null);
-  const cancelTest = () => { if (testId) void window.skaitchDesktop.ai.abort(testId); };
-  const testModel = () => run(async () => {
-    const id = `test-${Date.now()}`;
-    setTestId(id);
-    const r = await window.skaitchDesktop.ai.request<{ ms: number; reply: string; image: boolean; tools: boolean }>('test', { ai: publicAi(ai) }, id)
-      .finally(() => setTestId(null));
-    const seconds = (r.ms / 1000).toFixed(1);
-    const sees = r.image ? (fr ? 'lit les images' : 'reads images') : (fr ? 'ne lit pas les images (plans impossibles)' : 'does not read images (cannot read plans)');
-    return fr ? `${ai.model} répond en ${seconds} s (« ${r.reply} »), ${sees}.` : `${ai.model} answered in ${seconds} s (“${r.reply}”), ${sees}.`;
-  });
+  // ── Assistant ──
+  const local = localAiEndpoint(ai.provider, ai.baseUrl);
+  const saved = findCredential(ai.credentials, 'chat', ai.provider, ai.baseUrl);
   // Capabilities of the selected model, shown under it (vision is needed to read plans).
   const [caps, setCaps] = useState<ModelCapabilities | null>(null);
   useEffect(() => {
@@ -180,88 +145,148 @@ function AiSection({ open, ai, setAi, lang }: SettingsSlotProps) {
     return () => { active = false; clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, ai.provider, ai.baseUrl, ai.model, Boolean(saved)]);
-  const listModels = () => run(async () => {
-    const list = await fetchModels();
-    return fr ? `${list.length} modèles trouvés.` : `${list.length} models found.`;
-  });
-  // Opening the panel, or switching to a provider that has a key, loads its models.
-  useEffect(() => {
-    if (!open || (!saved && !local)) return;
-    let active = true;
-    window.skaitchDesktop.ai.request<string[]>('models', { ai: publicAi({ ...ai, model: ai.model || 'list' }) })
-      .then(list => { if (active) { setModels(list); if (!ai.model) adoptListedModel(list); } }).catch(() => {});
-    return () => { active = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, ai.provider, ai.baseUrl, Boolean(saved)]);
-  const switchProvider = (id: string) => {
-    const next = PROVIDERS.find(p => p.id === id) ?? PROVIDERS[0];
-    setModels([]); setMessage(null);
-    setAi(previous => ({ ...previous, provider: next.id as AiConfig['provider'], model: next.models[0] ?? '', baseUrl: (next as { defaultBaseUrl?: string }).defaultBaseUrl ?? '' }));
-  };
+  const seesImages = caps && !caps.unverified ? caps.image : undefined;
+
+  // ── Plan reading ──
+  const vision = ai.planVision;
+  const visionOn = vision?.enabled === true;
+  const visionProvider = VISION_PROVIDERS.find(p => vision?.provider ? p.id === vision.provider : p.defaultBaseUrl === vision?.baseUrl)?.id ?? 'custom';
+  const visionSettings = { provider: visionProvider, baseUrl: vision?.baseUrl ?? '', model: vision?.model ?? '' };
+  const visionOwnKey = findCredential(ai.credentials, 'chat', 'vision', visionSettings.baseUrl);
+
+  // ── Image generation ──
+  const renderProvider = ai.visualizerProvider || '';
+  const renderBase = ai.visualizerBaseUrl || undefined;
+  const assistantName = PROVIDERS.find(p => p.id === ai.provider)?.name ?? ai.provider;
+  const viaAssistant = renderProvider === ASSISTANT_RENDERER;
+  const assistantImages = assistantRenderer(ai.provider);
+  // Kept in the list while selected, so that switching assistant never silently changes this choice.
+  const renderProviders = assistantImages || viaAssistant
+    ? [{ id: ASSISTANT_RENDERER, name: fr ? 'Utiliser le fournisseur de l’assistant' : 'Use the assistant’s provider', models: assistantImages?.models ?? [] }, ...VISUALIZER_PROVIDERS]
+    : VISUALIZER_PROVIDERS;
+  const renderOwnKey = findCredential(ai.credentials, 'render', renderProvider, renderBase);
 
   return (
-    <Section title={fr ? 'Assistant IA' : 'AI Assistant'} lede={fr
-      ? 'Le chat intégré appelle le fournisseur choisi depuis l’application. La clé reste sur cette machine, chiffrée par le trousseau du système.'
-      : 'The built-in chat calls the chosen provider from the app. The key stays on this machine, encrypted by the system keychain.'}>
-      <label className="desktop-settings-row"><span>{fr ? 'Fournisseur' : 'Provider'}</span>
-        <select value={provider.id} onChange={event => switchProvider(event.target.value)}>
-          {PROVIDERS.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
-      </label>
-      {(['custom', 'ollama', 'openai', 'qwen', 'openrouter', 'mistral', 'deepseek', 'huggingface'].includes(provider.id)) &&
-        <label className="desktop-settings-row"><span>URL</span>
-          <input value={ai.baseUrl ?? ''} placeholder={(provider as { defaultBaseUrl?: string }).defaultBaseUrl ?? 'http://localhost:11434'}
-            onChange={event => setAi(previous => ({ ...previous, baseUrl: event.target.value }))} />
-        </label>}
-      <label className="desktop-settings-row"><span>{fr ? 'Clé API' : 'API key'}</span>
-        <input type="password" autoComplete="off" value={draftKey} onChange={event => setDraftKey(event.target.value)}
-          placeholder={saved ? (fr ? 'Clé enregistrée — saisir pour remplacer' : 'Key saved — type to replace') : local ? (fr ? 'Facultative pour un modèle local' : 'Optional for a local model') : (fr ? 'Collez votre clé' : 'Paste your key')} />
-        <button className="btn" type="button" disabled={busy || !draftKey.trim()} onClick={() => saveKey(draftKey.trim())}>{fr ? 'Enregistrer' : 'Save'}</button>
-        {saved && <button className="btn ghost" type="button" disabled={busy} onClick={() => saveKey('')}>{fr ? 'Supprimer' : 'Delete'}</button>}
-      </label>
-      <label className="desktop-settings-row"><span>{fr ? 'Modèle' : 'Model'}</span>
-        {models.length
-          // Once listed, every model of the provider is shown, whatever the current text.
-          ? <select value={ai.model} onChange={event => setAi(previous => ({ ...previous, model: event.target.value }))}>
-              {[...new Set([ai.model, ...models, ...provider.models].filter(Boolean))].map(m => <option key={m} value={m}>{m}</option>)}
-            </select>
-          : <>
-              <input list="desktop-ai-models" value={ai.model} onChange={event => setAi(previous => ({ ...previous, model: event.target.value }))} />
-              <datalist id="desktop-ai-models">{provider.models.map(m => <option key={m} value={m} />)}</datalist>
-            </>}
-        <button className="btn" type="button" disabled={busy} onClick={listModels}>{fr ? 'Lister' : 'List'}</button>
-      </label>
-      {caps && <p className="desktop-settings-note" data-testid="model-capabilities">
-        {fr ? 'Capacités : ' : 'Capabilities: '}
-        {([['text', fr ? 'texte' : 'text'], ['image', fr ? 'images (lecture de plans)' : 'images (reads plans)'], ['tools', fr ? 'outils (modifie le modèle)' : 'tools (edits the model)'], ['thinking', fr ? 'raisonnement' : 'reasoning']] as const)
-          .map(([key, label]) => `${caps[key] ? '✓' : '✗'} ${label}`).join(' · ')}
-        {local && (fr ? ' — modèle local, capacités non détectées' : ' — local model, capabilities not detected')}
-      </p>}
-      <label className="desktop-settings-row"><span>{fr ? 'Température' : 'Temperature'}</span>
-        <input type="number" min={0} max={2} step={0.1} value={ai.temperature ?? 0}
-          onChange={event => setAi(previous => ({ ...previous, temperature: Math.min(2, Math.max(0, Number(event.target.value) || 0)) }))} />
-      </label>
-      <label className="desktop-settings-row"><span>{fr ? 'Effort de raisonnement' : 'Reasoning effort'}</span>
-        <select value={ai.effort || ''} data-testid="ai-effort"
-          onChange={event => setAi(previous => ({ ...previous, effort: event.target.value as AiConfig['effort'] }))}>
-          <option value="">{fr ? 'Défaut du modèle' : 'Model default'}</option>
-          {effortChoices(caps?.effort, ai.effort).map(level => <option key={level} value={level}>{level}</option>)}
-        </select>
-      </label>
+    <Section title={fr ? 'Intelligence artificielle' : 'Artificial intelligence'} lede={fr
+      ? 'Trois rôles, un seul obligatoire : l’assistant. Les clés restent sur cette machine, chiffrées par le trousseau du système.'
+      : 'Three roles, only one required: the assistant. Keys stay on this machine, encrypted by the system keychain.'}>
       {storage === 'basic_text' && <p className="desktop-settings-warning">{fr
-        ? 'Aucun trousseau système détecté (GNOME Keyring, KWallet…) : la clé est seulement masquée, pas vraiment chiffrée.'
-        : 'No system keychain found (GNOME Keyring, KWallet…): the key is only obfuscated, not truly encrypted.'}</p>}
+        ? 'Aucun trousseau système détecté (GNOME Keyring, KWallet…) : les clés sont seulement masquées, pas vraiment chiffrées.'
+        : 'No system keychain found (GNOME Keyring, KWallet…): keys are only obfuscated, not truly encrypted.'}</p>}
       {storage === 'unavailable' && <p className="desktop-settings-warning">{fr
         ? 'Le trousseau système est indisponible : les clés cloud ne peuvent pas être enregistrées. Un modèle local reste utilisable.'
         : 'The system keychain is unavailable: cloud keys cannot be saved. A local model still works.'}</p>}
-      <div className="desktop-settings-row" style={{ justifyContent: 'flex-end' }}>
-        <button className="btn" type="button" disabled={testId ? false : busy || !ai.model || (!saved && !local)} onClick={testId ? cancelTest : testModel}
-          title={fr ? 'Envoie un court message au modèle avec la clé enregistrée' : 'Sends a short message to the model with the saved key'}>{testId ? (fr ? 'Abandonner le test' : 'Cancel test') : (fr ? 'Tester' : 'Test')}</button>
-      </div>
-      {message && <p className={message.ok ? 'desktop-settings-note' : 'desktop-settings-warning'}>{message.text}</p>}
+
+      <ModelRole id="assistant" open={open} fr={fr} title={fr ? 'Assistant' : 'Assistant'}
+        hint={fr ? 'Discute avec vous et modifie le projet. Lit aussi les plans si son modèle voit les images.' : 'Chats with you and edits the project. Also reads plans when its model sees images.'}
+        providers={PROVIDERS} provider={ai.provider} baseUrl={ai.baseUrl ?? ''} model={ai.model}
+        showUrl={!['gemini', 'anthropic'].includes(ai.provider)} keySaved={!!saved} keyOptional={local}
+        onProvider={id => setAi(previous => ({ ...previous, ...(previous.visualizerProvider === ASSISTANT_RENDERER ? { visualizerModel: assistantRenderer(id)?.models[0] ?? '' } : {}), provider: id as AiConfig['provider'], model: PROVIDERS.find(p => p.id === id)?.models[0] ?? '', baseUrl: (PROVIDERS.find(p => p.id === id) as { defaultBaseUrl?: string } | undefined)?.defaultBaseUrl ?? '' }))}
+        onBaseUrl={baseUrl => setAi(previous => ({ ...previous, baseUrl }))}
+        onModel={model => setAi(previous => ({ ...previous, model }))}
+        saveKey={secret => storeKey(ai.provider, ai.baseUrl, secret)}
+        list={() => bridge.request<string[]>('models', { ai: publicAi({ ...ai, model: ai.model || 'list' }) })}
+        test={async id => {
+          const r = await bridge.request<{ ms: number; reply: string; image: boolean; tools: boolean }>('test', { ai: publicAi(ai) }, id);
+          const sees = r.image ? (fr ? 'lit les images' : 'reads images') : (fr ? 'ne lit pas les images' : 'does not read images');
+          return fr ? `${ai.model} répond en ${seconds(r.ms)} s (« ${r.reply} »), ${sees}.` : `${ai.model} answered in ${seconds(r.ms)} s (“${r.reply}”), ${sees}.`;
+        }}>
+        {caps && <p className="desktop-settings-note" data-testid="model-capabilities">
+          {fr ? 'Capacités : ' : 'Capabilities: '}
+          {([['text', fr ? 'texte' : 'text'], ['image', fr ? 'images (lecture de plans)' : 'images (reads plans)'], ['tools', fr ? 'outils (modifie le modèle)' : 'tools (edits the model)'], ['thinking', fr ? 'raisonnement' : 'reasoning']] as const)
+            .map(([key, label]) => `${caps[key] ? '✓' : '✗'} ${label}`).join(' · ')}
+          {caps.unverified && (fr ? ' — capacités non vérifiées' : ' — capabilities not verified')}
+        </p>}
+        <label className="desktop-settings-row"><span>{fr ? 'Température' : 'Temperature'}</span>
+          <input type="number" min={0} max={2} step={0.1} value={ai.temperature ?? 0}
+            onChange={event => setAi(previous => ({ ...previous, temperature: Math.min(2, Math.max(0, Number(event.target.value) || 0)) }))} />
+        </label>
+        <label className="desktop-settings-row"><span>{fr ? 'Raisonnement' : 'Reasoning'}</span>
+          <select value={ai.effort || ''} data-testid="ai-effort"
+            onChange={event => setAi(previous => ({ ...previous, effort: event.target.value as AiConfig['effort'] }))}>
+            <option value="">{fr ? 'Défaut du modèle' : 'Model default'}</option>
+            {effortChoices(caps?.effort, ai.effort).map(level => <option key={level} value={level}>{level}</option>)}
+          </select>
+        </label>
+      </ModelRole>
+
+      <ModelRole id="vision" open={open} fr={fr} title={fr ? 'Lecture de plans' : 'Plan reading'}
+        hint={fr ? 'Utile surtout si l’assistant ne voit pas les images.' : 'Mostly useful when the assistant cannot see images.'}
+        none={fr ? 'Utiliser l’assistant' : 'Use the assistant'}
+        providers={VISION_PROVIDERS} provider={visionOn ? visionProvider : ''} baseUrl={visionSettings.baseUrl} model={visionSettings.model}
+        showUrl keySaved={!!visionOwnKey} keyOptional={localAiEndpoint('custom', visionSettings.baseUrl)}
+        keyShared={!!findCredential(ai.credentials, 'chat', visionProvider, visionSettings.baseUrl)}
+        onProvider={id => setAi(previous => {
+          const next = VISION_PROVIDERS.find(p => p.id === id);
+          return { ...previous, planVision: next ? { enabled: true, provider: next.id, baseUrl: next.defaultBaseUrl, model: next.models[0] ?? '' } : previous.planVision && { ...previous.planVision, enabled: false } };
+        })}
+        onBaseUrl={baseUrl => setAi(previous => ({ ...previous, planVision: { enabled: true, ...visionSettings, baseUrl: baseUrl.trim() } }))}
+        onModel={model => setAi(previous => ({ ...previous, planVision: { enabled: true, ...visionSettings, model: model.trim() } }))}
+        saveKey={secret => storeKey('vision', visionSettings.baseUrl, secret)}
+        list={() => bridge.request<string[]>('vision-models', { planVision: { ...visionSettings, model: visionSettings.model || 'list' } })}
+        test={async id => {
+          const sample = samplePlan();
+          const r = await bridge.request<{ ms: number; walls: number; openings: number; rooms: number; dimensions: number }>('vision-test', { planVision: { ...visionSettings, width: sample.width, height: sample.height }, image: sample.image }, id);
+          return fr
+            ? `Plan d’essai lu en ${seconds(r.ms)} s : ${r.walls} murs (4 ou 5 attendus), ${r.rooms} pièces (2 attendues), ${r.dimensions} cotes (1 attendue).`
+            : `Sample plan read in ${seconds(r.ms)} s: ${r.walls} walls (4 or 5 expected), ${r.rooms} rooms (2 expected), ${r.dimensions} dimensions (1 expected).`;
+        }}>
+        <p className="desktop-settings-note">{fr
+          ? 'Ce fournisseur reçoit les plans d’étage et les images jointes. L’assistant reçoit sa description, et aussi l’image s’il sait la lire.'
+          : 'This provider receives storey plans and attached images. The assistant receives its description, and the image too when it can read it.'}</p>
+        {seesImages !== true && <p className="desktop-settings-warning">{seesImages === false
+          ? (fr ? 'L’assistant ne voit pas les images : il travaillera d’après la description seule, moins précise que le plan.' : 'The assistant cannot see images: it will work from the description alone, which is less precise than the plan.')
+          : (fr ? 'Les capacités de l’assistant ne sont pas vérifiées : il pourrait recevoir la description seule, moins précise que le plan.' : 'The assistant’s capabilities are not verified: it may receive the description alone, which is less precise than the plan.')}</p>}
+      </ModelRole>
+
+      <ModelRole id="render" open={open} fr={fr} title={fr ? 'Génération d’image' : 'Image generation'}
+        hint={fr ? 'Crée des rendus quand vous le demandez à l’assistant. Sans effet sur le projet.' : 'Creates renders when you ask the assistant. Does not change the project.'}
+        none={fr ? 'Désactivée' : 'Off'}
+        providers={renderProviders} provider={renderProvider} baseUrl={ai.visualizerBaseUrl ?? ''} model={ai.visualizerModel ?? ''}
+        showUrl={['openai', 'fal', 'replicate', 'custom'].includes(renderProvider)} hideKey={viaAssistant || renderProvider === 'pollinations'}
+        usable={viaAssistant ? !!assistantImages && (!!saved || local) : undefined}
+        keySaved={!!renderOwnKey} keyOptional={renderProvider === 'custom'}
+        keyShared={!!findCredential(ai.credentials, 'chat', renderProvider, renderBase)}
+        onProvider={id => setAi(previous => ({ ...previous, visualizerProvider: id, visualizerModel: renderProviders.find(p => p.id === id)?.models[0] ?? '', visualizerBaseUrl: '' }))}
+        onBaseUrl={visualizerBaseUrl => setAi(previous => ({ ...previous, visualizerBaseUrl: visualizerBaseUrl.trim() }))}
+        onModel={visualizerModel => setAi(previous => ({ ...previous, visualizerModel: visualizerModel.trim() }))}
+        saveKey={secret => storeKey(renderProvider, renderBase, secret, 'render')}
+        test={async id => {
+          const started = Date.now();
+          const r = await bridge.request<{ error?: string }>('render', { ai: publicRender(ai), items: {}, args: { type: 'image', prompt: 'A small modern house', aspect_ratio: '1:1' } }, id);
+          if (r.error) throw new Error(r.error);
+          return fr ? `Image reçue en ${seconds(Date.now() - started)} s.` : `Image received in ${seconds(Date.now() - started)} s.`;
+        }}>
+        {viaAssistant && (assistantImages
+          ? <p className="desktop-settings-note">{fr
+            ? `Même adresse et même clé que l’assistant (${assistantName}), avec ce modèle d’image.`
+            : `Same address and key as the assistant (${assistantName}), with this image model.`}</p>
+          : <p className="desktop-settings-warning">{fr
+            ? `${assistantName} ne génère pas d’images dans skAItch : choisissez un autre fournisseur.`
+            : `${assistantName} does not generate images in skAItch: choose another provider.`}</p>)}
+        <p className="desktop-settings-note">{fr
+          ? 'Ce fournisseur reçoit la description du rendu et le nombre de pièces, murs et ouvertures. Le test génère une image, qui peut être facturée.'
+          : 'This provider receives the render description and the number of rooms, walls and openings. The test generates an image, which may be billed.'}</p>
+      </ModelRole>
       <DiagnosticLogs fr={fr} open={open} />
     </Section>
   );
+}
+
+/** Two rooms with a printed dimension: enough to see whether a model reads plans at all. */
+function samplePlan() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 640; canvas.height = 480;
+  const draw = canvas.getContext('2d')!;
+  draw.fillStyle = '#fff'; draw.fillRect(0, 0, 640, 480);
+  draw.strokeStyle = draw.fillStyle = '#000'; draw.lineWidth = 12;
+  draw.strokeRect(80, 120, 480, 280);
+  draw.beginPath(); draw.moveTo(320, 120); draw.lineTo(320, 400); draw.stroke();
+  draw.lineWidth = 2;
+  draw.beginPath(); draw.moveTo(80, 70); draw.lineTo(560, 70); draw.moveTo(80, 60); draw.lineTo(80, 80); draw.moveTo(560, 60); draw.lineTo(560, 80); draw.stroke();
+  draw.font = '24px sans-serif'; draw.textAlign = 'center';
+  draw.fillText('8.00 m', 320, 55); draw.fillText('Bedroom', 200, 265); draw.fillText('Kitchen', 440, 265);
+  return { image: canvas.toDataURL('image/png'), width: canvas.width, height: canvas.height };
 }
 
 /** Optional journal of AI requests and stops, written to a file (see electron/diagnosticLog.ts). */

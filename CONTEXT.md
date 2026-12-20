@@ -4,6 +4,15 @@
 
 French UI terms are given in parentheses.
 
+**Attention area** (zone d’attention):
+A temporary region of the active storey that the user asks the assistant to examine, even when it contains no modelled elements. Its boundary is a rectangle by default or a polygon, measured in metres in the storey’s coordinate system. The user can move or resize it. The area guides analysis. The assistant may edit beyond its boundary when needed for the requested task.
+
+**Targeted attention areas** (zones d’attention ciblées):
+A request can address all current areas or a subset by number. Each area has an automatically assigned number, a distinguishing colour, and an optional instruction that complements the overall request.
+
+**Attention area comparison** (comparaison d’une zone d’attention):
+When a reference plan is available, the assistant compares the original plan detail, the current model view and the modelled elements in the same area. A 15% margin provides context for connections to neighbouring elements.
+
 **Stair** (escalier):
 Circulation element joining a start storey to an arrival storey; the height it climbs depends on the elevations of those two storeys.
 

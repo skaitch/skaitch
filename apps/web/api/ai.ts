@@ -96,7 +96,7 @@ export default withUsage('ai', async function handler(req: any, res: any, usage)
       }
       if (!Array.isArray(data.messages) || data.messages.length > 1000 || data.messages.some((m: any) => !m || !['user','assistant','tool'].includes(m.role) || m.content !== undefined && typeof m.content !== 'string') || typeof data.system !== 'string') throw new InputError('Messages IA invalides.');
       if (data.image != null && (typeof data.image !== 'string' || !/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=\r\n]+$/.test(data.image))) throw new InputError('Image IA invalide.');
-      if (data.context !== undefined) data.messages = conversationMessages(data.messages, data.receipts);
+      data.messages = conversationMessages(data.messages, data.context !== undefined ? data.receipts : undefined);
       res.statusCode = 200;
       res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
       res.setHeader('X-Accel-Buffering', 'no');

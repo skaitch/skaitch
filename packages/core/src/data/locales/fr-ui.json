@@ -663,5 +663,19 @@
   "Place a point of the plan": "Placer un point du plan",
   "Calibrate the scale (2 points)": "Calibrer l’échelle (2 points)",
   "Click the second point.": "Cliquez le second point.",
-  "Type the real coordinates of this point:": "Saisissez les coordonnées réelles de ce point :"
+  "Type the real coordinates of this point:": "Saisissez les coordonnées réelles de ce point :",
+  "Creation": "Création",
+  "Removal": "Suppression",
+  "Reading": "Lecture",
+  "Preparation": "Préparation",
+  "Image generation": "Génération d’image",
+  "Thinking…": "Réflexion…",
+  "Retry": "Réessayer",
+  "Copied": "Copié",
+  "Latest messages": "Derniers messages",
+  "Not configured": "Non configuré",
+  "Reads images": "Lit les images",
+  "Edits the project": "Modifie le projet",
+  "BIM assistant": "Assistant BIM",
+  "The model stopped without answering or acting. Try again, or choose another model in the AI settings.": "Le modèle s’est arrêté sans répondre ni agir. Réessayez, ou choisissez un autre modèle dans les réglages IA."
 }

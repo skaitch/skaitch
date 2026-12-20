@@ -734,5 +734,19 @@
   "Place a point of the plan": "وضع نقطة من المخطط",
   "Calibrate the scale (2 points)": "معايرة المقياس (نقطتان)",
   "Click the second point.": "انقر على النقطة الثانية.",
-  "Type the real coordinates of this point:": "أدخل الإحداثيات الحقيقية لهذه النقطة:"
+  "Type the real coordinates of this point:": "أدخل الإحداثيات الحقيقية لهذه النقطة:",
+  "Creation": "إنشاء",
+  "Removal": "حذف",
+  "Reading": "قراءة",
+  "Preparation": "تحضير",
+  "Image generation": "إنشاء صورة",
+  "Thinking…": "جارٍ التفكير…",
+  "Retry": "إعادة المحاولة",
+  "Copied": "تم النسخ",
+  "Latest messages": "أحدث الرسائل",
+  "Not configured": "غير مهيأ",
+  "Reads images": "يقرأ الصور",
+  "Edits the project": "يعدّل المشروع",
+  "BIM assistant": "مساعد BIM",
+  "The model stopped without answering or acting. Try again, or choose another model in the AI settings.": "توقف النموذج دون إجابة أو تنفيذ أي إجراء. حاول مرة أخرى أو اختر نموذجًا آخر في إعدادات الذكاء الاصطناعي."
 }

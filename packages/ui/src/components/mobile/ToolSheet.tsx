@@ -1,8 +1,9 @@
+import { useAttention } from '../Attention';
 import { makeT } from '@skaitch/core/data/i18n';
 import type { ToolType } from '@skaitch/core/types/ifc';
 
 const TOOLS: Array<{
-  type: ToolType;
+  type: ToolType | 'attention';
   labelFr: string;
   labelEn: string;
   icon: React.ReactNode;
@@ -11,6 +12,10 @@ const TOOLS: Array<{
   {
     type: 'select', labelFr: 'Sélection', labelEn: 'Select',
     icon: <path d="M4 3l13 7-5.5 1.5L9 17 4 3z" fill="currentColor" />,
+  },
+  {
+    type: 'attention', labelFr: 'Zone d’attention', labelEn: 'Attention area',
+    icon: <g fill="none" stroke="currentColor" strokeWidth="1.4"><rect x="2" y="2" width="16" height="16" strokeDasharray="3 2" /><circle cx="10" cy="10" r="3" /></g>,
   },
   {
     type: 'Measure', labelFr: 'Mesurer', labelEn: 'Measure',
@@ -67,6 +72,8 @@ interface ToolSheetProps {
 }
 
 export default function ToolSheet({ open, onClose, tool, setTool, lang }: ToolSheetProps) {
+  const { state, set, start } = useAttention();
+  const fr = lang === 'fr';
   return (
     <>
       <div
@@ -88,7 +95,7 @@ export default function ToolSheet({ open, onClose, tool, setTool, lang }: ToolSh
         zIndex: 200,
         transform: open ? 'translateY(0)' : 'translateY(110%)',
         transition: 'transform 0.28s cubic-bezier(0.4,0,0.2,1)',
-        padding: '0 16px 20px',
+        padding: '0 16px 20px', maxHeight: 'calc(100dvh - 72px)', overflowY: 'auto', boxSizing: 'border-box',
       }}>
         <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 10, paddingBottom: 12 }}>
           <div style={{ width: 40, height: 4, borderRadius: 2, background: 'var(--border-strong)' }} />
@@ -96,13 +103,30 @@ export default function ToolSheet({ open, onClose, tool, setTool, lang }: ToolSh
         <div style={{ marginBottom: 10, fontSize: 11, color: 'var(--ink-4)', fontFamily: 'var(--font-mono)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
           {makeT(lang)("Drawing tools")}
         </div>
+        {state.areas.length > 0 && (
+          <div style={{display:'flex', gap:8, marginBottom:10, flexWrap:'wrap'}}>
+            <button className="btn" onClick={() => { set({ areas: state.areas, hidden: !state.hidden }); onClose(); }}>
+              {state.hidden ? (fr ? 'Afficher' : 'Show') : (fr ? 'Masquer' : 'Hide')} ({state.areas.length})
+            </button>
+            <button className="btn" onClick={() => { set({ areas: [] }); onClose(); }}>
+              {fr ? 'Effacer les zones' : 'Clear areas'}
+            </button>
+          </div>
+        )}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
           {TOOLS.map(({ type, labelFr, labelEn, icon, color }) => {
-            const isActive = tool === type;
+            const isActive = state.mode ? type === 'attention' : tool === type;
             return (
               <button
                 key={type}
-                onClick={() => { setTool(type); onClose(); }}
+                onClick={() => {
+                  if (type === 'attention') start.current();
+                  else {
+                    set({ areas: state.areas, hidden: state.hidden });
+                    setTool(type);
+                  }
+                  onClose();
+                }}
                 style={{
                   display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 7,
                   padding: '14px 8px', borderRadius: 10, border: 'none', cursor: 'pointer',
@@ -114,7 +138,7 @@ export default function ToolSheet({ open, onClose, tool, setTool, lang }: ToolSh
                 }}
               >
                 <svg width="26" height="26" viewBox="0 0 20 20">{icon}</svg>
-                {makeT(lang)(labelEn)}
+                {fr && type === 'attention' ? labelFr : makeT(lang)(labelEn)}
               </button>
             );
           })}

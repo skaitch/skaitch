@@ -1,3 +1,4 @@
+import { readAreas } from '../lib/attentionRead';
 import { useEffect, useRef, useCallback, useState } from 'react';
 import { listedProjects } from '@skaitch/core/lib/projectArchive';
 import { MCP_MODEL_TOOLS, MCP_READ_TOOLS, type BimOperation, type McpModelResponse } from '@skaitch/core/types/bim';
@@ -5,6 +6,7 @@ import type { ItemsMap, IfcDoorEntity, IfcWindowEntity, AiConfig } from '@skaitc
 import type { ElementDef } from '@skaitch/core/data/elementCatalogue';
 import { runCodeMode } from '../lib/codeMode';
 import { shrinkFloorplanResult } from '../lib/viewport';
+import { ASSISTANT_RENDERER } from '@skaitch/core/ai/providers';
 
 type IfcEntity = ItemsMap[string];
 
@@ -13,6 +15,7 @@ type IfcEntity = ItemsMap[string];
  * Shared by every host: the transport (WebSocket, cloud mailbox, Electron IPC) stays in the host.
  */
 export interface McpExecutorHandlers {
+  attentionAreas?: import('../lib/attention').Area[];
   getView?: () => Record<string, unknown>;
   setView?: (args: Record<string, unknown>) => Promise<Record<string, unknown>>;
   captureView?: () => Promise<Record<string, unknown>>;
@@ -113,6 +116,15 @@ export function useMcpExecutor(handlers: McpExecutorHandlers) {
     const renderSettings = JSON.stringify((hRef.current.aiPreferences ?? (() => null))(hRef.current.ai || {}));
     const sameContext = () => hRef.current.uid === commandUid && hRef.current.activeProjectId === commandProject && (name !== 'generate_visualization' || approvalOnly || JSON.stringify((hRef.current.aiPreferences ?? (() => null))(hRef.current.ai || {})) === renderSettings);
     const { items, focusStorey, addItem, updateItem, deleteItems, alwaysValidate } = hRef.current;
+
+    if (name === 'get_attention_areas') {
+      const snapshot = hRef.current.attentionAreas;
+      const result = await readAreas(snapshot ?? [], items, focusStorey, args);
+      if (!sameContext() || hRef.current.focusStorey !== focusStorey || hRef.current.attentionAreas !== snapshot) {
+        throw new Error('Attention areas changed.');
+      }
+      return result;
+    }
 
     const resolveId = (qid: string): IfcEntity | undefined =>
       items[qid] ?? Object.values(items).find((i) => i.GlobalId === qid);
@@ -400,7 +412,8 @@ export function useMcpExecutor(handlers: McpExecutorHandlers) {
       details = isFr ? `Étage de référence : ${reference}` : `Reference storey: ${reference}`;
     } else if (name === 'generate_visualization') {
       actionDesc = isFr ? 'Générer un rendu' : 'Generate a visualization';
-      objectName = String(args.fournisseur || hRef.current.ai?.visualizerProvider || 'pollinations');
+      const renderer = hRef.current.ai?.visualizerProvider;
+      objectName = String(args.fournisseur || (renderer === ASSISTANT_RENDERER ? hRef.current.ai?.provider : renderer) || 'pollinations');
       details = JSON.stringify(args, null, 2);
     } else if (name === 'create_slab') {
       objectName = String(args.name || (isFr ? 'Dalle sans nom' : 'Unnamed Slab'));

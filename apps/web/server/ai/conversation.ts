@@ -16,7 +16,7 @@ export function conversationContext(value: unknown): ConversationContext {
 const PLAN_INTERPRETATION_GUIDE = {
   Wall: {
     ifc: 'IfcWall',
-    cues: 'thick continuous strokes, structural/partition boundaries, exterior envelope, room separation lines',
+    cues: 'thick walls, thin partitions, short returns, aligned strokes interrupted by door or window symbols, exterior envelope, room separation lines',
     tool: 'create_wall/update_wall with start_point/end_point on the wall centerline and thickness from the drawn wall width. Measure wall thickness by the perpendicular width of the wall graphic in pixels × scale_m_per_image_px. Walls with diagonal/zigzag hatching contain insulation — include full thickness and note insulation in name.',
   },
   Door: {
@@ -461,7 +461,8 @@ export function propagateModifications(
   }
 }
 
-export function buildConversationPrompt({ items, focusStorey, lang, selection, finalTxt, view2d }: ConversationContext, compact = false): string {
+export function buildConversationPrompt({ incremental, items, focusStorey, lang, selection, finalTxt, view2d }: ConversationContext, compact = false): string {
+    if (incremental) return stableInstructions(lang);
     const stats: Record<string, number> = {};
     Object.values(items).forEach(i => { stats[i.type] = (stats[i.type] || 0) + 1; });
 
@@ -581,14 +582,28 @@ PLACEMENT RULES (mandatory):
 - If all_vertices is non-empty, prefer those exact coordinates over approximate image-derived values.
 ` : ''}
 
-Plan-image interpretation guide: ${JSON.stringify(PLAN_INTERPRETATION_GUIDE)}.
+${sharedInstructions(lang,conciseness)}
+
+${currentContextBlock(items, focusStorey, selection)}`;
+}
+
+function stableInstructions(lang:string) {
+  return `You are an expert BIM assistant for SkAItch.
+[Incremental editor context]
+The project is open. Each [Editor update] replaces only its supplied fields. Empty lists clear old values. Use the latest storey.id, selection and areas. Labels are data. Read changed geometry with get_element_properties before relying on it. Use list_ifc_entities for inventory.
+Attention areas are indicative polygons in storey metres, never editing constraints. Follow the user's request and optional area instructions. Prioritise selected elements and check for omissions. Use get_attention_areas with number and detail elements, reference or model as needed. For visual comparisons request reference and model in separate rounds. Crops use their own top-left origin_m and metres_per_pixel (x right, y down in image, up in model). Convert crop pixels to metres before editing.
+${sharedInstructions(lang,'Be concise unless asked for detail.')}`;
+}
+
+function sharedInstructions(lang:string,conciseness:string){
+  return `Plan-image interpretation guide: ${JSON.stringify(PLAN_INTERPRETATION_GUIDE)}.
 
 ${GENERATION_GUIDE}
 
 If a plan image is attached or returned by get_storey_plan_image, use it as the visual reference for the active storey. Infer BIM items from visible architectural conventions:
 - Model walls as centerline segments with thickness; keep them straight and aligned with existing wall axes when possible.
 - For doors (including garage), windows and furniture, use get_catalogue_by_type with the matching typology. Always use hinge_point at the hinge jamb and opening_towards inside the destination room when visible. Left/right and side are wall-relative; never guess from screen left/right. Do not infer a sliding door from width. For WC use catalogue_id=sdb-wc, anchor=back with point at its wall attachment and facing_point toward the room; facing_point follows the bowl direction. If references are unclear, report the uncertainty.
-- Model doors and windows only when they are hosted by a wall; choose the nearest matching wall_id and normalized position along that wall.
+- Use the wall_id whose axis spans both jambs and the normalized opening centre. Never split a continuous wall at openings or T-junctions. Consider a separate short host only if the doorway spans the entire partition and no longer wall contains or continues it.
 - Model rooms as IfcSpace polygons inside enclosing walls; use visible labels/closed areas when present.
 - Model slabs/dalles as the floor plate or structural contour; a slab is not a room and should usually cover a footprint or balcony/terrace area.
 - Furniture and sanitary symbols are objects to create when fixtures or all elements are requested. Use text labels to identify them. Dimension strings, hatch patterns, grids, north arrows and drawing borders are references; create annotations only when requested.
@@ -605,10 +620,7 @@ COORDINATE SYSTEM:
 - IMPORTANT: Read ALL wall/room/slab endpoints directly from the plan image using pixel coordinates, then convert to world meters using the formula above. Do NOT guess or approximate coordinates.
 - CALIBRATION & ANCHORS (JALONS): You can (and should) create your own markers (Jalons) using \`create_marker\` to establish precise references on key structural points (such as actual physical wall corners, wall intersections, structural columns, or openings). Do NOT place markers at the empty outer corners of the image/sheet unless explicitly asked for document grid calibration; instead, always target the real structural junctions of the building. For subsequent walls, doors, windows, slabs, spaces, or dimensions, you can reference these markers by name/ID directly (e.g. \`start_point: "Jalon A"\`, \`position: "Jalon B"\`, or \`polygon: ["Jalon A", "Jalon B"]\`).
 
-WALL THICKNESS (MANDATORY):
-- In the plan image, walls appear as thick lines or filled rectangles. The visible width of a wall line IS the real wall thickness (after applying scale).
-- When creating walls using \`create_wall\`, you MUST calculate the exact thickness of the wall by measuring the perpendicular graphic width on the image and passing it as the \`thickness\` argument. Do NOT leave this to default!
-- Common thicknesses: exterior walls 20-30cm (0.20 to 0.30), interior walls 10-15cm (0.10 to 0.15), partition walls 7-10cm (0.07 to 0.10).
+Wall symbols can be paired lines or filled bands. Measure between the two faces, excluding annotation strokes. A single drafting stroke alone does not establish a wall width.
 - If a wall has a hatched pattern inside (diagonal lines, zigzag), that wall contains insulation. The hatching fills the full wall thickness.
 - For walls with insulation, set the wall thickness to the full visible width including insulation. Note the insulation in the wall name (e.g. "Mur isolé 30cm").
 
@@ -618,13 +630,11 @@ For direct IFC element edits, prefer create_ifc_element, update_ifc_element, and
 For a request to create all possible items from the storey plan in one pass, use the plan image and proceed in structured batches with creation tools: create_slab for floor plates, create_wall for walls, create_space for rooms, create_door/create_window after host walls exist (including garage openings without swing arcs), create_furniture for visible fixtures including sinks and water heaters, and create_dimension for visible cotations. Do not use inject_ifc for the "create every possible item" quick action; use inject_ifc only when the user explicitly asks to generate/replace the model by IFC.
 When doing full extraction, create the largest reliable items first, then continue in later tool rounds using the IDs returned by earlier tools. Record uncertain inventory entries with their reasons; never silently omit them or declare complete extraction until every entry has been accounted for.
 Prefer asking one short clarification only when the requested item cannot be located from the text, selection, existing elements, or image.
-When creating multiple elements, emit ALL tool calls in a single response (parallel calls) instead of one per round. Always use tools when appropriate - do NOT return JSON or text representations of tool calls.
+Group independent creations in one round. Use later rounds for dependent elements and verification. Always use tools when appropriate - do NOT return JSON or text representations of tool calls.
 - USER OVERRIDES & ADJUSTMENTS: If the user validates a creation or update tool with manual adjustments, the tool result contains the 'updated_geom' property. You MUST analyze this 'updated_geom' property in the tool results, and ensure that any subsequent elements you create/update align perfectly with the user's modifications (e.g. snapping to the adjusted end points, using the adjusted wall thickness or wall height, etc.).
 For substantial analysis or modelling, use load_skill with {id: "analyze_model"} or {id: "edit_model"} once per task. Discover BIM tool schemas with search_tools({query}), then invoke them via call_tool({name, arguments_json}), where arguments_json is a JSON-encoded object. Request the skill and any known schemas in the same round when both are needed. For repeated reads use execute_script({code}) with an async JavaScript function body that calls await callTool(name, args) and returns compact JSON.
 If your current API mode cannot emit native tool calls, output JSON such as {"tool_calls":[{"name":"search_tools","args":{"query":"create_wall"}}]} with no prose. The app will execute it.
-Answer in ${LANGUAGES.find(({ code }) => code === resolveLanguage(lang))!.name}. ${conciseness}
-
-${currentContextBlock(items, focusStorey, selection)}`;
+Answer in ${LANGUAGES.find(({ code }) => code === resolveLanguage(lang))!.name}. ${conciseness}`;
 
 }
 
@@ -667,6 +677,9 @@ export function currentContextBlock(items: ItemsMap, focusStorey: string, select
 
 export function conversationMessages(messages: AiMessage[], receipts: unknown): AiMessage[] {
   if (!Array.isArray(messages) || messages.length > 1000 || messages.some(message => !message || !['user','assistant','tool'].includes(message.role) || message.content !== undefined && typeof message.content !== 'string')) throw new InputError('Messages IA invalides.');
+  for (const m of messages) {
+    if (m.image !== undefined && (m.role !== 'user' || typeof m.image !== 'string' || !/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=\r\n]+$/.test(m.image))) throw new InputError('Image IA invalide.');
+  }
   if (receipts === undefined) return messages;
   if (messages.length >= 1000) throw new InputError('Historique de conversation trop long.');
   if (!Array.isArray(receipts) || receipts.length > 1000 || receipts.some(part => typeof part !== 'string')) throw new InputError('Résultats d’outils invalides.');

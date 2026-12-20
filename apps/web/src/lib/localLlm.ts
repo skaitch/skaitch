@@ -1,7 +1,7 @@
 import type { AiConfig } from '@skaitch/core/types/ifc';
 import type { AiMessage as Message, ToolUse } from '../types/ai';
-import { TOOL_HINTS } from './aiTools';
-import { LOAD_TOOLS, MAX_DISCOVERY_PASSES, MAX_OUTPUT_TOKENS, loadToolsDef, requestedNames, splitKnown, textLoadToolsCall, textToolNames, toolDef, toolsForRequest, toolsUsedInHistory, withDiscovery } from './toolDiscovery';
+import { CHAT_TOOL_HINTS, TOOL_HINTS } from './aiTools';
+import { LOAD_TOOLS, MAX_ANSWER_TOKENS, MAX_DISCOVERY_PASSES, MAX_OUTPUT_TOKENS, loadToolsDef, requestedNames, splitKnown, textLoadToolsCall, textToolNames, toolDef, toolsForRequest, toolsUsedInHistory, withDiscovery } from './toolDiscovery';
 import { providerHttpError, readSSE } from './aiStream';
 import { aiRequestUrl } from './aiRequestUrl';
 export async function localLlm(messages: Message[], ai: AiConfig, system: string, image?: string | null, onChunk?: (text: string, thinking: boolean) => void, signal?: AbortSignal, vision?: boolean) {
@@ -33,7 +33,8 @@ export async function localLlm(messages: Message[], ai: AiConfig, system: string
   const supportsToolsInApi = ai.provider !== 'ollama' && ai.provider !== 'huggingface';
   // Local endpoints usually serve small models with short contexts and slow prompt reading:
   // send a tool catalogue and load the schemas on demand instead of all of them up front.
-  const progressive = supportsToolsInApi;
+  const incremental = system.includes('[Incremental editor context]');
+  const progressive = supportsToolsInApi && !incremental;
 
   const history = [
     { role: 'system', content: progressive ? withDiscovery(system) : system },
@@ -47,16 +48,17 @@ export async function localLlm(messages: Message[], ai: AiConfig, system: string
 
   const msgs = history.map((m, idx) => {
     let content: any = m.content;
-    if (image && supportsVisionInApi && idx === history.length - 1 && m.role === 'user') {
+    const picture = idx === history.length - 1 ? image : ('image' in m ? m.image : undefined);
+    if (picture && supportsVisionInApi && m.role === 'user') {
       content = [
         { type: 'text', text: m.content },
-        { type: 'image_url', image_url: { url: image } },
+        { type: 'image_url', image_url: { url: picture } },
       ];
     }
     return { role: m.role, content };
   });
 
-  const allToolDefs = supportsToolsInApi && !progressive ? TOOL_HINTS.map(h => toolDef(h.name)) : [];
+  const allToolDefs = supportsToolsInApi && !progressive ? (incremental ? CHAT_TOOL_HINTS : TOOL_HINTS).map(h => toolDef(h.name)) : [];
   // Schemas are not kept between conversation rounds: tools already called stay loaded, and
   // so do the tools the user's request obviously needs.
   const loaded = new Set([...toolsUsedInHistory(messages), ...toolsForRequest(messages)]);
@@ -100,11 +102,18 @@ export async function localLlm(messages: Message[], ai: AiConfig, system: string
     stream: true,
     ...(tools.length && { tools }),
     // llama-server allows one call per answer unless asked: one wall per round otherwise.
-    ...(progressive && tools.length && { parallel_tool_calls: true }),
+    ...(supportsToolsInApi && tools.length && { parallel_tool_calls: true }),
     // A small model can loop on tool calls until the context is full (20k tokens, ~9 min seen).
-    ...(progressive && { max_tokens: MAX_OUTPUT_TOKENS }),
+    ...(supportsToolsInApi && { max_tokens: MAX_OUTPUT_TOKENS }),
   };
 
+  // Stops a runaway answer without limiting the reasoning that precedes it (~4 characters per token).
+  const runaway = new AbortController();
+  const stopRequest = () => runaway.abort();
+  if (signal?.aborted) runaway.abort();
+  signal?.addEventListener('abort', stopRequest, { once: true });
+  let answerLength = 0, cut = false;
+  try {
   const res = await fetch(url, {
     method: 'POST',
     headers: {
@@ -112,7 +121,7 @@ export async function localLlm(messages: Message[], ai: AiConfig, system: string
       ...(ai.apiKey ? { Authorization: `Bearer ${ai.apiKey}` } : {}),
     },
     body: JSON.stringify(body),
-    signal,
+    signal: runaway.signal,
   });
   if (!res.ok) {
     // Keeps the provider's reason ("exceeds the available context size"…), key masked.
@@ -130,6 +139,7 @@ export async function localLlm(messages: Message[], ai: AiConfig, system: string
       const parsed = JSON.parse(json);
       const choice = parsed.choices?.[0];
       const delta = choice?.delta;
+      if (choice?.finish_reason === 'length') cut = true;
 
       // Reasoning content (DeepSeek-R1 / OpenAI o1)
       if (delta?.reasoning_content) {
@@ -166,6 +176,7 @@ export async function localLlm(messages: Message[], ai: AiConfig, system: string
           if (isThinking) {
             onChunk?.(content, true);
           } else {
+            answerLength += content.length;
             fullText += content;
             onChunk?.(content, false);
           }
@@ -185,28 +196,23 @@ export async function localLlm(messages: Message[], ai: AiConfig, system: string
           }
           if (tc.function?.arguments) {
             currentToolCalls[idx].args += tc.function.arguments;
+            answerLength += tc.function.arguments.length;
           }
         }
       }
 
-      // Finalize tool calls when choice finishes
-      if (choice?.finish_reason === 'tool_calls') {
-        for (const toolCall of Object.values(currentToolCalls)) {
-          if (toolCall.name && toolCall.args) {
-            try {
-              toolUses.push({
-                id: toolCall.id,
-                name: toolCall.name,
-                input: JSON.parse(toolCall.args),
-              });
-            } catch (e) {
-
-            }
-          }
-        }
-      }
+      if (progressive && answerLength > MAX_ANSWER_TOKENS * 4) { cut = true; runaway.abort(); }
     } catch {}
-  }, ai.apiKey);
+  }, ai.apiKey).catch(error => { if (!cut || signal?.aborted) throw error; });
+  // Some servers end with "stop", or cut the last call: every complete call still counts.
+  for (const toolCall of Object.values(currentToolCalls)) {
+    if (!toolCall.name || !toolCall.args) continue;
+    try { toolUses.push({ id: toolCall.id, name: toolCall.name, input: JSON.parse(toolCall.args) }); } catch {}
+  }
+  if (cut && !toolUses.length && !fullText.trim()) {
+    throw new Error('Le modèle a atteint sa limite de réponse pendant sa réflexion, avant d’agir. Réessayez, réduisez le raisonnement dans les réglages IA, ou vérifiez la taille de contexte du serveur local.');
+  }
   return { text: fullText, toolUses };
+  } finally { signal?.removeEventListener('abort', stopRequest); }
   }
 }

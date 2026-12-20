@@ -313,12 +313,18 @@ export function computeMcpModel(name: string, args: Record<string, unknown>, ite
         const reversed = args.interior_side === 'right';
         if (reversed) { [x1, x2] = [x2, x1]; [y1, y2] = [y2, y1]; }
         const height = parseNum(args.height, 2.8);
-        const thickness = parseNum(args.thickness, 0.2);
+        const wallStorey = String(args.storey_id ?? startConnection?.wall.parentId ?? endConnection?.wall.parentId ?? focusStorey);
+        const hasPlan = Boolean((items[wallStorey] as any)?.geom?.plan?.url);
+        const thickness = args.thickness === undefined && !hasPlan && !args.coordinates_in_pixels
+          ? 0.2 : parseNum(args.thickness, NaN);
+        if (!Number.isFinite(thickness) || thickness <= 0 || typeof args.thickness === 'object' || typeof args.thickness === 'boolean') {
+          return { error: 'Provide a positive wall thickness in metres. Read the dimension or measure perpendicular face-to-face pixels × metres per image pixel. A calibrated estimate is acceptable. Continue with other readable walls first. No default on a plan.' };
+        }
         const wId = newId('w_mcp_');
         const wall: IfcWallEntity = {
           id: wId, type: 'Wall', ifcType: 'IfcWall',
           name: nameOr('mcpWall'), Name: nameOr('mcpWall'), GlobalId: guid(wId),
-          parentId: String(args.storey_id ?? startConnection?.wall.parentId ?? endConnection?.wall.parentId ?? focusStorey),
+          parentId: wallStorey,
           PredefinedType: 'STANDARD', IsExternal: Boolean(args.is_external ?? false), LoadBearing: Boolean(args.load_bearing ?? false),
           FireRating: '', ThermalTransmittance: 0.4, Material: '', geom: { x1, y1, x2, y2, thickness, height },
           material: '', fireRating: '', loadBearing: Boolean(args.load_bearing ?? false), isExternal: Boolean(args.is_external ?? false),
@@ -327,7 +333,7 @@ export function computeMcpModel(name: string, args: Record<string, unknown>, ite
           return { error: 'Connected walls must belong to the same storey.' };
         }
         addItem(wall);
-        return { success: true, id: wId, global_id: wall.GlobalId, ifc_type: 'IfcWall', interior_side_of_input: reversed ? 'right' : 'left', start_point: [x1, y1], end_point: [x2, y2], connections: { start: (reversed ? endConnection : startConnection) ? { wall_id: (reversed ? endConnection : startConnection)!.wall.id, end: (reversed ? endConnection : startConnection)!.end } : null, end: (reversed ? startConnection : endConnection) ? { wall_id: (reversed ? startConnection : endConnection)!.wall.id, end: (reversed ? startConnection : endConnection)!.end } : null } };
+        return { success: true, id: wId, global_id: wall.GlobalId, ifc_type: 'IfcWall', thickness, interior_side_of_input: reversed ? 'right' : 'left', start_point: [x1, y1], end_point: [x2, y2], connections: { start: (reversed ? endConnection : startConnection) ? { wall_id: (reversed ? endConnection : startConnection)!.wall.id, end: (reversed ? endConnection : startConnection)!.end } : null, end: (reversed ? startConnection : endConnection) ? { wall_id: (reversed ? startConnection : endConnection)!.wall.id, end: (reversed ? startConnection : endConnection)!.end } : null } };
       }
 
       case 'update_wall': {

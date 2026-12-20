@@ -49,7 +49,7 @@ export async function fetchLlm(messages: AiMessage[], ai: AiConfig, system: stri
     const { localLlm } = await import('./localLlm');
     return localLlm(messages, ai, system, image, onChunk, signal, vision);
   }
-  const response = await serverRequest('/api/ai?operation=chat', { ai: config(ai), messages: messages.map(({ role, content }) => ({ role, content })), system, image, vision, ...(context ? { context, round, receipts } : {}) }, signal);
+  const response = await serverRequest('/api/ai?operation=chat', { ai: config(ai), messages: messages.map(({ role, content, image }) => ({ role, content, ...(image && { image }) })), system, image, vision, ...(context ? { context, round, receipts } : {}) }, signal);
   const reader = response.body!.getReader();
   const decoder = new TextDecoder();
   let buffer = '', result: AiResult | undefined;

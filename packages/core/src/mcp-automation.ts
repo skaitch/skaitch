@@ -15,7 +15,7 @@ export const MCP_TOOLS = [
   })),
   {
     name: 'apply_model_batch',
-    description: 'Preview and apply up to 64 ordered creations or wall connections in the selected storey after a single user approval. Read the plan and inventory first. Use search_tools for individual argument schemas. Give a creation an alias and use {"$ref":"alias.id"} as a later argument value to reference its ID. A failed operation prevents the whole batch from applying.',
+    description: 'Preview and apply up to 64 ordered creations or wall connections in the selected storey after a single user approval. Read the plan and inventory first. Use search_tools for individual argument schemas. Give a creation an alias and use {"$ref":"alias.id"} as a later argument value to reference its ID. A failed operation prevents the whole batch from applying. Isolate invalid operations before retrying valid ones. After success compare storeyCounts with the requested inventory and continue until verified or blocked. Never retry a refused change without consent.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -39,7 +39,7 @@ export const MCP_TOOLS = [
 
 const PUBLIC_NAMES = new Set(['list_projects', 'select_project', 'select_storey', 'search_tools', 'load_skill', 'execute_script', 'apply_model_batch', 'call_tool']);
 export const MCP_PUBLIC_TOOLS = MCP_TOOLS.filter(tool => PUBLIC_NAMES.has(tool.name));
-export const MCP_INSTRUCTIONS = 'Select the project and storey first. Prefer execute_script for several reads. Before modelling, load_skill edit_model, find individual argument schemas with search_tools, and use apply_model_batch for related creations. For a single operation, use call_tool.';
+export const MCP_INSTRUCTIONS = 'Select the project and storey first. For user-marked attention areas discover get_attention_areas with search_tools and read via call_tool. Prefer execute_script for several reads. Before modelling, load_skill edit_model, find individual argument schemas with search_tools, and use apply_model_batch for related creations. For a single operation, use call_tool.';
 
 export function unwrapMcpTool(name: string, args: Record<string, unknown>) {
   if (name !== 'call_tool') return { name, args };

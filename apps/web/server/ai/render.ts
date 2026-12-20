@@ -9,8 +9,8 @@ export function validateRenderArgs(value: unknown) {
   for (const field of ['room_id','style','time_of_day','aspect_ratio']) if (args[field] !== undefined && (typeof args[field] !== 'string' || args[field].length > 200)) throw new InputError('Paramètre de rendu invalide.');
   return args;
 }
-export async function renderAi(args: Record<string, unknown>, items: ItemsMap, ai?: AiConfig, signal?: AbortSignal) {
-  const requestUpstream = (url: string, options: RequestInit = {}) => upstreamFetch(url, { ...options, signal }, ai?.visualizerCredentialOrigins);
+export async function renderAi(args: Record<string, unknown>, items: ItemsMap, ai?: AiConfig, signal?: AbortSignal, fetchUpstream: typeof upstreamFetch = upstreamFetch) {
+  const requestUpstream = (url: string, options: RequestInit = {}) => fetchUpstream(url, { ...options, signal }, ai?.visualizerCredentialOrigins);
   const { type, style, timeOfDay, aspect, finalPrompt } = renderPrompt(args, items);
   const provider = ai?.visualizerProvider || 'pollinations';
   const model = ai?.visualizerModel || '';

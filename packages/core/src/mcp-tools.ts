@@ -202,6 +202,14 @@ export const TOOLS = [
     }, additionalProperties: false },
   },
   {
+    name: 'get_attention_areas',
+    description: 'Read indicative attention areas on the active storey in metres. Omit number to list. For a numbered area request elements, reference or model on demand. Image crops include 15% context on each side. Request one image per round.',
+    inputSchema: { type: 'object', properties: {
+      number: { type: 'integer', minimum: 1 },
+      detail: { type: 'string', enum: ['summary','elements','reference','model'] },
+    }, additionalProperties: false },
+  },
+  {
     name: 'capture_view',
     description: 'Capture the currently rendered 2D/3D viewport as a JPEG image (longest side up to 1024 pixels) for vision or external processing. Returns a native MCP image block and view metadata including image dimensions and camera/calibration. No upload to a third-party service. Call set_view first to choose storey, scope, zoom or camera. Background images must allow browser CORS access; otherwise capture reports an error.',
     inputSchema: { type: 'object', properties: {} },
@@ -248,7 +256,7 @@ export const TOOLS = [
   },
   {
     name: 'create_wall',
-    description: 'Create a wall. Respect each wall’s thickness and interior/exterior orientation shown on the plan: read the dimension or measure the full wall width using the calibrated scale, including insulation where shown, and explicitly provide thickness in metres. Do not use a generic thickness when the plan specifies one; if it cannot be determined reliably, ask for clarification. Specify interior_side relative to start_point → end_point so the INT/EXT orientation matches the plan. With right the endpoints are reversed in the resulting wall; opening position and swing then refer to the returned wall direction. Pass coordinates_in_pixels: true for calibrated image coordinates.',
+    description: 'Create a wall. Respect each wall’s thickness and interior/exterior orientation shown on the plan: read the dimension or measure the full wall width using the calibrated scale, including insulation where shown, and explicitly provide thickness in metres. Calibrated face-to-face estimates are acceptable unless exact dimensions are requested. Report uncertainty. Skip unreadable walls until other walls are complete. Specify interior_side relative to start_point → end_point so the INT/EXT orientation matches the plan. With right the endpoints are reversed in the resulting wall; opening position and swing then refer to the returned wall direction. Pass coordinates_in_pixels: true for calibrated image coordinates.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -257,7 +265,7 @@ export const TOOLS = [
         start_connection: { type: "object", description: "Connect the new wall start to an existing wall endpoint.", properties: { wall_id: { type: "string", description: "Existing wall ID or GlobalId" }, end: { type: "string", enum: ["start", "end"] } }, required: ["wall_id", "end"] },
         end_connection: { type: "object", description: "Connect the new wall end to an existing wall endpoint.", properties: { wall_id: { type: "string", description: "Existing wall ID or GlobalId" }, end: { type: "string", enum: ["start", "end"] } }, required: ["wall_id", "end"] },
         height:      { type: 'number', description: 'Wall height in metres. Establish one common height per storey and pass it consistently to every wall unless a documented exception applies. Distinct from room ceiling height; default 2.8 m, not the create_space default of 2.5 m.' },
-        thickness:   { type: 'number', description: 'Full wall thickness in metres, derived from the plan including insulation where shown (default 0.2 only when no plan thickness is specified).' },
+        thickness:   { type: 'number', description: 'Full wall thickness in metres, derived from the plan including insulation where shown (required on storeys with a plan, including graphical estimates).' },
         name:        { type: 'string' },
         storey_id:   { type: 'string', description: 'Target storey ID (uses focused storey if omitted)' },
         is_external: { type: 'boolean' },

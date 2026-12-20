@@ -324,6 +324,8 @@ export type LangType = (typeof import('../data/i18n.js').LANGUAGES)[number]['cod
 export interface ViewState2D { scale: number; ox: number; oy: number }
 
 export interface AiConfig {
+  /** Optional separate model that reads floor plans (desktop, docs/adr/0022). */
+  planVision?: { enabled: boolean; provider?: string; model: string; baseUrl: string };
   preferencesRevision?: number;
   savedPreferencesSignature?: string;
   credentials?: import('../lib/aiCredentialTarget.js').AiCredentialMeta[];

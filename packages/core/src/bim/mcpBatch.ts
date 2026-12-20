@@ -63,5 +63,15 @@ export function computeMcpBatch(input: unknown, items: ItemsMap, storeyId: strin
   }
   validateItems(next);
   finiteData(next);
-  return { items: next, result: { success: true, added, updated, operations: results } };
+  // Report the whole target storey so the next round can compare with the source inventory.
+  const storeyCounts = { Wall: 0, Door: 0, Window: 0, Furniture: 0 };
+  for (const item of Object.values(next)) {
+    if (item.parentId === storeyId && Object.hasOwn(storeyCounts, item.type)) {
+      storeyCounts[item.type as keyof typeof storeyCounts]++;
+    }
+  }
+  return { items: next, result: {
+    success: true, added, updated, operations: results, storeyCounts,
+    nextCheck: 'Batch applied. Compare storeyCounts and created IDs with the requested inventory. Continue remaining requested work in further batches. Verify placements against the plan before reporting completion. Respect refusals and scope.',
+  } };
 }

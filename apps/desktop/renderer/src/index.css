@@ -21,10 +21,13 @@
 .desktop-settings-plugin > div { flex: 1 1 240px; }
 .desktop-settings-plugin .desktop-settings-note { margin-top: 3px; }
 .desktop-settings-plugin .btn { min-height: 34px; }
+.desktop-settings-role { display: flex; flex-direction: column; gap: 10px; min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--border-faint); border-radius: 6px; }
+.desktop-settings-role legend { padding: 0 6px; font-size: 13px; font-weight: 600; }
 .desktop-settings-row { display: flex; align-items: center; gap: 12px; font-size: 12px; }
 .desktop-settings-row > span { width: 96px; color: var(--ink-3); }
-.desktop-settings-row select { height: 28px; border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; background: var(--bg); color: var(--ink); }
-.desktop-settings-row > span { flex: none; }
+/* A long model name must shrink, never push the buttons out of the window. */
+.desktop-settings-row select { min-width: 0; text-overflow: ellipsis; height: 28px; border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; background: var(--bg); color: var(--ink); }
+.desktop-settings-row > span, .desktop-settings-row > .btn { flex: none; }
 .desktop-settings-row input { flex: 1; min-width: 0; height: 28px; border: 1px solid var(--border); border-radius: 4px; padding: 0 8px; background: var(--bg); color: var(--ink); font-family: var(--font-mono); font-size: 11.5px; }
 .desktop-settings-toggle { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; font-size: 12px; }
 .desktop-settings-toggle input { margin-top: 2px; }

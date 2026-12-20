@@ -41,3 +41,18 @@ it('rejects unknown providers and multi-line keys', async () => {
   await expect(store.set('evil', undefined, 'x')).rejects.toThrow(/inconnu/);
   await expect(store.set('openai', undefined, 'a\nb')).rejects.toThrow(/invalide/);
 });
+
+it('keeps image generation keys apart from the chat keys', async () => {
+  const [listed] = await store.set('openai', undefined, 'sk-render', 'render');
+  expect(listed.role).toBe('render');
+  expect(await store.resolve('openai', undefined)).toBeNull();
+  expect((await store.resolve('openai', undefined, 'render'))?.secret).toBe('sk-render');
+  await expect(store.set('fal', undefined, 'x')).rejects.toThrow(/inconnu/);
+});
+
+it('keeps the vision key apart from the chat keys', async () => {
+  await store.set('vision', 'https://vision.example/v1', 'sk-vision');
+  expect((await store.resolve('vision', 'https://vision.example/v1'))?.secret).toBe('sk-vision');
+  expect(await store.resolve('custom', 'https://vision.example/v1')).toBeNull();
+  expect(await store.resolve('vision', 'https://other.example/v1')).toBeNull();
+});

@@ -19,6 +19,7 @@ export interface AppAccount {
 
 /** Everything the editor exposes to an assistant (MCP server, built-in AI). */
 export interface AssistantContext {
+  attentionAreas?: import('./lib/attention').Area[];
   accountId: string | null;
   activeProjectId: string | null;
   items: ItemsMap;

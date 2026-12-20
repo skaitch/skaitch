@@ -1,8 +1,15 @@
-import { History, MessageSquare, Plus, Trash2 } from 'lucide-react';
+import { useAttention } from './Attention';
+import { workingUpdate, type LiveHistory } from '../lib/workingContext';
+import { requestNeedsPlan } from '../lib/planRelevance';
+import { ArrowDown, Check, Copy, Eye, History, MessageSquare, Pencil, Plus, RotateCcw, Trash2, TriangleAlert, Wrench } from 'lucide-react';
+import ChatText from './chat/ChatText';
+import ToolCalls from './chat/ToolCalls';
+import VisualizationCard from './chat/VisualizationCard';
+import { toolLabel } from '../lib/toolLabels';
 import { findCredential, localAiEndpoint } from '@skaitch/core/lib/aiCredentialTarget';
 import { compactChatToolResult, detachToolImage } from '@skaitch/core/lib/detachToolImage';
 import { TOOLS as MCP_TOOLS } from '@skaitch/core/mcp-tools';
-import { fetchConversation, conversationIntent, adjustConversation, discoverModelCapabilities } from '../lib/aiService';
+import { originalFloorplan, fetchConversation, conversationIntent, adjustConversation, discoverModelCapabilities } from '../lib/aiService';
 import { CHAT_SKILLS, searchChatTools, TOOL_HINTS } from '@skaitch/core/ai/tools';
 export { getToolSchema } from '@skaitch/core/ai/tools';
 import { runCodeMode } from '../lib/codeMode';
@@ -54,6 +61,10 @@ export async function executeTool(
   injectIfc?: Props['injectIfc'],
   ai?: AiConfig,
 ): Promise<unknown> {
+  if (name === 'get_storey_floorplan') {
+    const original = originalFloorplan(items, String(args.storey_id ?? focusStorey));
+    if (original) return original;
+  }
   if (MCP_TOOLS.some(tool => tool.name === name)) return executeSharedTool(name, args);
   if (['create_ifc_element', 'update_ifc_element', 'delete_ifc_element'].includes(name)) return executeSharedTool(name, args);
   switch (name) {
@@ -93,239 +104,28 @@ function isFullPlanGenerationRequest(txt: string): boolean {
     && /(plan|étage|etage|storey|floor)/i.test(txt);
 }
 
-function compactToolArg(value: unknown): string {
-  if (typeof value === 'string') {
-    if (value.length > 220) return `${value.slice(0, 120)}… (${value.length} chars)`;
-    return value;
-  }
-  const json = typeof value === 'object' ? JSON.stringify(value) : String(value);
-  if (json.length > 220) return `${json.slice(0, 120)}… (${json.length} chars)`;
-  return json;
-}
-
 // ── LLM API Bridge ──────────────────────────────────────────────────────────
 // ── Component ────────────────────────────────────────────────────────────────
-interface VisualizationCardProps {
-  toolCall: ToolCall;
-  lang: string;
+/** Marks a failed request in the saved history; the panel shows it as an error with a retry button. */
+const ERROR_PREFIX = '❌ Error: ';
+
+function CopyButton({ text, lang }: { text: string; lang: string }) {
+  const [copied, setCopied] = useState(false);
+  const label = makeT(lang)(copied ? 'Copied' : 'Copy');
+  return <button type="button" title={label} aria-label={label} onClick={() => {
+    void navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); });
+  }}>{copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}</button>;
 }
 
-function VisualizationCard({ toolCall, lang }: VisualizationCardProps) {
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [videoProgress, setVideoProgress] = useState(0);
-  const progressIntervalRef = useRef<any>(null);
+/** The plan as a tool result, telling the model that it keeps seeing it. */
+const planReceipt = (result: unknown) =>
+  `get_storey_floorplan: ${JSON.stringify(result)}\nThis plan stays available in every following request of this answer. Do not call get_storey_floorplan or get_storey_plan_image again for this storey.`;
 
-  const isPending = !toolCall.result;
-  const result = toolCall.result as any;
-  const isError = result?.error;
-
-  const isVideo = toolCall.args?.type === 'video' || result?.type === 'video';
-  const isSimulated = result?.is_simulated;
-  const mediaUrl = result?.url;
-  const prompt = toolCall.args?.prompt || result?.prompt || '';
-  const styleName = toolCall.args?.style || result?.style || '';
-  const timeOfDay = toolCall.args?.time_of_day || result?.time_of_day || '';
-  const aspectRatio = toolCall.args?.aspect_ratio || result?.aspect_ratio || '16:9';
-
-  useEffect(() => {
-    if (isPlaying) {
-      const startTime = Date.now();
-      const duration = 6000;
-      progressIntervalRef.current = setInterval(() => {
-        const elapsed = Date.now() - startTime;
-        const pct = Math.min(100, (elapsed / duration) * 100);
-        if (pct >= 100) {
-          setVideoProgress(0);
-          setIsPlaying(false);
-          setTimeout(() => setIsPlaying(true), 100);
-        } else {
-          setVideoProgress(pct);
-        }
-      }, 50);
-    } else {
-      if (progressIntervalRef.current) clearInterval(progressIntervalRef.current);
-      setVideoProgress(0);
-    }
-
-    return () => {
-      if (progressIntervalRef.current) clearInterval(progressIntervalRef.current);
-    };
-  }, [isPlaying]);
-
-  const handleDownload = async () => {
-    if (!mediaUrl) return;
-    try {
-      if (mediaUrl.startsWith('data:')) {
-        const a = document.createElement('a');
-        a.href = mediaUrl;
-        a.download = `render_${Date.now()}.png`;
-        a.click();
-      } else {
-        const response = await fetch(mediaUrl);
-        const blob = await response.blob();
-        const blobUrl = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = blobUrl;
-        a.download = isVideo && !isSimulated ? `render_${Date.now()}.mp4` : `render_${Date.now()}.png`;
-        a.click();
-        URL.revokeObjectURL(blobUrl);
-      }
-    } catch (err) {
-      window.open(mediaUrl, '_blank');
-    }
-  };
-
-  if (isPending) {
-    return (
-      <div className="vis-card vis-loading">
-        <div className="vis-glow"></div>
-        <div className="vis-loader-content">
-          <div className="vis-spinner">
-            <svg width="40" height="40" viewBox="0 0 50 50">
-              <circle cx="25" cy="25" r="20" fill="none" stroke="url(#vis-loader-grad)" strokeWidth="4" strokeLinecap="round" />
-              <defs>
-                <linearGradient id="vis-loader-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="var(--accent)" />
-                  <stop offset="100%" stopColor="var(--accent-glow, var(--ink-3))" />
-                </linearGradient>
-              </defs>
-            </svg>
-          </div>
-          <div className="vis-loading-text">
-            <h4>{makeT(lang)("Generating IA Render...")}</h4>
-            <p>{makeT(lang)("Computing textures, light, and volumes...")}</p>
-          </div>
-          <div className="vis-scanning-line"></div>
-        </div>
-      </div>
-    );
-  }
-
-  if (isError) {
-    return (
-      <div className="vis-card vis-error">
-        <div className="vis-error-icon">⚠️</div>
-        <div className="vis-error-details">
-          <h4>{makeT(lang)("Generation Failed")}</h4>
-          <p>{String(result.error)}</p>
-        </div>
-      </div>
-    );
-  }
-
-  const isAspectRatio16_9 = aspectRatio === '16:9';
-  const isAspectRatio4_3 = aspectRatio === '4:3';
-  const aspectClass = isAspectRatio16_9 ? 'aspect-16-9' : isAspectRatio4_3 ? 'aspect-4-3' : 'aspect-1-1';
-
-  return (
-    <>
-      <div className={`vis-card vis-success ${aspectClass}`}>
-        <div className="vis-media-container">
-          {isVideo && !isSimulated ? (
-            <video src={mediaUrl} controls autoPlay loop className="vis-media-element" />
-          ) : (
-            <div className="vis-image-wrapper">
-              <img
-                src={mediaUrl}
-                alt="Architectural Render"
-                className={`vis-media-element ${isPlaying ? 'ken-burns-active' : ''}`}
-              />
-              {isVideo && isSimulated && (
-                <div className="vis-video-overlay">
-                  <div className="rec-indicator">
-                    <span className="dot"></span>
-                    <span>REC</span>
-                  </div>
-                  <div className="timecode-indicator">
-                    00:0{Math.floor(videoProgress / 20)}:{Math.floor((videoProgress % 20) * 3).toString().padStart(2, '0')}
-                  </div>
-                  <div className="cam-resolution">8K UHD</div>
-
-                  {!isPlaying && (
-                    <button className="play-center-btn" onClick={() => setIsPlaying(true)}>
-                      <svg viewBox="0 0 24 24" width="30" height="30">
-                        <path d="M8 5v14l11-7z" fill="currentColor" />
-                      </svg>
-                    </button>
-                  )}
-
-                  <div className="vis-video-controls">
-                    <button className="ctrl-play-btn" onClick={() => setIsPlaying(!isPlaying)}>
-                      {isPlaying ? (
-                        <svg viewBox="0 0 24 24" width="16" height="16">
-                          <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" fill="currentColor" />
-                        </svg>
-                      ) : (
-                        <svg viewBox="0 0 24 24" width="16" height="16">
-                          <path d="M8 5v14l11-7z" fill="currentColor" />
-                        </svg>
-                      )}
-                    </button>
-                    <div className="ctrl-progress-bg">
-                      <div className="ctrl-progress-bar" style={{ width: `${videoProgress}%` }}></div>
-                    </div>
-                    <span className="ctrl-duration">00:06</span>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          <div className="vis-actions-overlay">
-            <button className="vis-act-btn" onClick={() => setIsFullscreen(true)} title={makeT(lang)("Fullscreen")}>
-              <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" strokeWidth="2" fill="none">
-                <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
-              </svg>
-            </button>
-            <button className="vis-act-btn" onClick={handleDownload} title={makeT(lang)("Download")}>
-              <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" strokeWidth="2" fill="none">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m4-5l5 5 5-5m-5 5V3" />
-              </svg>
-            </button>
-          </div>
-        </div>
-
-        <div className="vis-details">
-          <div className="vis-tags">
-            {styleName && <span className="vis-tag">✨ {styleName}</span>}
-            {timeOfDay && <span className="vis-tag">🌅 {timeOfDay}</span>}
-            <span className="vis-tag">📐 {aspectRatio}</span>
-            <span className="vis-tag">{isVideo ? '📹 Vidéo Rendu' : '🖼️ Image Rendu'}</span>
-          </div>
-          <p className="vis-prompt" title={prompt}>
-            <strong>Prompt: </strong>{prompt}
-          </p>
-        </div>
-      </div>
-
-      {isFullscreen && (
-        <div className="vis-fs-overlay" onClick={() => setIsFullscreen(false)}>
-          <button className="vis-fs-close" onClick={() => setIsFullscreen(false)}>×</button>
-          <div className="vis-fs-content" onClick={(e) => e.stopPropagation()}>
-            {isVideo && !isSimulated ? (
-              <video src={mediaUrl} controls autoPlay loop className="vis-fs-media" />
-            ) : (
-              <img src={mediaUrl} alt="Architectural Render Fullscreen" className={`vis-fs-media ${isPlaying ? 'ken-burns-active' : ''}`} />
-            )}
-            <div className="vis-fs-caption">
-              <p>{prompt}</p>
-              <div style={{ display: 'flex', gap: 10, marginTop: 8 }}>
-                <button className="vis-btn-primary" onClick={handleDownload}>
-                  {makeT(lang)("Download Render")}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-    </>
-  );
-}
+const PLAN_AVAILABLE = 'This storey has a floor plan image, not attached here. Call get_storey_floorplan only if this request cannot be answered without seeing it.';
 
 // Tools that only READ state — skip validation for these
 const READ_ONLY_TOOLS = new Set([
-  'search_tools', 'load_skill', 'call_tool', 'execute_script', 'get_view', 'set_view', 'capture_view',
+  'search_tools', 'load_skill', 'call_tool', 'execute_script', 'get_view', 'set_view', 'capture_view', 'get_attention_areas',
   'get_ifc_scene_overview', 'list_ifc_entities', 'get_element_properties', 'get_survey', 'get_survey_photo',
   'get_storey_plan_image', 'get_storey_floorplan', 'list_spatial_structure',
   'list_projects', 'select_project', 'select_storey', 'measure_distance', 'export_ifc', 'list_opening_types', 'get_catalogue_by_type', 'list_object_types',
@@ -336,6 +136,8 @@ export default function ChatPanel({
   addItem, updateItem, deleteItems, injectIfc, focusStorey, t, lang, view2d,
   chatPrompt, clearChatPrompt, executeToolWithValidation,
 }: Props) {
+  const attention = useAttention();
+  const liveHistory = useRef<LiveHistory | null>(null);
   const liveItems = useRef(items);
   liveItems.current = items;
   const initMsg: Message = {
@@ -368,10 +170,15 @@ export default function ChatPanel({
   }, [historyStore, historyKey]);
   const [input, setInput]       = useState('');
   const [busy, setBusy]         = useState(false);
+  /** The action being executed, shown while the user waits for it. */
+  const [runningTool, setRunningTool] = useState<ToolCall | null>(null);
+  const [atLatest, setAtLatest] = useState(true);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const [attachment, setAttachment] = useState<string | null>(null);
   const [showActionsMenu, setShowActionsMenu] = useState(false);
   const [modelCaps, setModelCaps] = useState<ModelCapabilities | null>(null);
-  const lastInjectedImage = useRef<string | null>(null);
+  /** Storey whose plan came with the previous request. */
+  const planStorey = useRef<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
@@ -468,11 +275,13 @@ export default function ChatPanel({
       latestHistory.current = next;
       setHistory(next);
       if (id !== history.currentId || id === null) {
+        attention.set({areas:[]});
+        liveHistory.current = null;
         const selected = next.conversations.find(conversation => conversation.id === id);
         displayedMessages.current = [initMsg, ...(selected?.messages ?? [])];
         setMessages(displayedMessages.current);
         followLatest.current = true;
-        lastInjectedImage.current = null;
+        planStorey.current = null;
         setInput('');
         setAttachment(null);
       }
@@ -497,7 +306,17 @@ export default function ChatPanel({
 
   useLayoutEffect(() => {
     if (followLatest.current && bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
-  }, [messages]);
+  }, [messages, runningTool]);
+
+  // The message box grows with its text, up to the limit set in the stylesheet.
+  useLayoutEffect(() => {
+    const box = inputRef.current;
+    if (!box) return;
+    box.style.height = 'auto';
+    box.style.height = `${box.scrollHeight + 2}px`;
+  }, [input, open, historyLoaded]);
+
+  useEffect(() => { if (open && historyLoaded) inputRef.current?.focus(); }, [open, historyLoaded]);
 
   useEffect(() => {
     // Discover model capabilities on mount or when model changes
@@ -514,12 +333,15 @@ export default function ChatPanel({
     });
   }, [lang]);
 
-  const onFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const attachImage = (file: File | undefined) => {
+    if (!file?.type.startsWith('image/')) return;
     const reader = new FileReader();
     reader.onload = (ev) => setAttachment(ev.target?.result as string);
     reader.readAsDataURL(file);
+  };
+  const onFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    attachImage(e.target.files?.[0]);
+    e.target.value = ''; // the same file can be attached again after removing it
   };
 
   const stop = useCallback(() => {
@@ -554,33 +376,39 @@ export default function ChatPanel({
       setAttachment(null);
     }
     try {
-      // 0. Inject plan image once per conversation:
-      //    - always on first user message if a plan image exists (AI needs context)
-      //    - on subsequent messages only when prompt explicitly references the image/plan
+      // 0. Give the storey plan from the start, as get_storey_floorplan returns it (image, calibration,
+      //    markers). The history only keeps text: without this, the model asks for it at every question.
+      //    Requests that do not need it only learn that it exists, which saves about 5,000 tokens each.
       const isFirstUserMsg = !previousMessages.some(message => message.role === 'user');
       const storeyForPlan = items[focusStorey] as any;
       const hasPlanImage = !!(storeyForPlan?.type === 'Storey' && storeyForPlan.geom?.plan?.url);
-      const needsPlanImage = !attachedImg && !lastInjectedImage.current && hasPlanImage && (
-        isFirstUserMsg ||
-        /plan|visibl|depuis|from the|étage|floor|storey|image|photo|scan|dessin/i.test(finalTxt)
-      );
-      if (needsPlanImage) {
+      const refersToPlan = isFirstUserMsg ||
+        /plan|visibl|depuis|from the|étage|floor|storey|image|photo|scan|dessin/i.test(finalTxt);
+      const needsPlanImage = !attachedImg && hasPlanImage && planStorey.current !== focusStorey && refersToPlan;
+      let planImage: string | null = attachedImg || null;
+      let receipts: string[] | undefined;
+      const attachPlan = !attention.state.areas.length && !attachedImg && hasPlanImage && requestNeedsPlan(finalTxt, lang, planStorey.current === focusStorey);
+      if (!attachPlan) planStorey.current = null;
+      if (!attention.state.areas.length && !attachedImg && hasPlanImage && !attachPlan) receipts = [PLAN_AVAILABLE];
+      if (attachPlan) {
         try {
-          const imgResult = await executeTool('get_storey_plan_image', {}, executeToolWithValidation, items, focusStorey, addItem, updateItem, deleteItems, injectIfc);
-          if (!controller.signal.aborted && imgResult && typeof imgResult === 'object' && 'image_url' in imgResult) {
-            attachedImg = (imgResult as any).image_url;
-            lastInjectedImage.current = attachedImg;
+          const read = await executeTool('get_storey_floorplan', { storey_id: focusStorey }, executeToolWithValidation, items, focusStorey, addItem, updateItem, deleteItems, injectIfc);
+          const detached = detachToolImage(read);
+          if (detached.image) {
+            planImage = detached.image;
+            planStorey.current = focusStorey;
+            receipts = [planReceipt(detached.result)];
           }
         } catch {}
       }
 
       controller.signal.throwIfAborted();
       // 1. Intent detection (skip if prompt references the plan — let LLM analyze the image)
-      const context = { finalTxt, items, focusStorey, lang, selection, view2d };
-      const intent = needsPlanImage ? null : await conversationIntent(context, controller.signal);
+      const context = { incremental:true, finalTxt, items, focusStorey, lang, selection, view2d };
+      const intent = attention.state.areas.length || attachPlan || needsPlanImage || (attachedImg && ai.planVision?.enabled) ? null : await conversationIntent(context, controller.signal);
       controller.signal.throwIfAborted();
       const toolCalls: ToolCall[] = [];
-      let toolImage: string | null = attachedImg || null;
+      let toolImage: string | null = null;
 
       if (intent) {
         const result = await executeTool(intent.name, intent.args, executeToolWithValidation, items, focusStorey, addItem, updateItem, deleteItems, injectIfc);
@@ -589,12 +417,11 @@ export default function ChatPanel({
         let isRedundantImage = false;
         if (intent.name === 'get_storey_plan_image' && result && typeof result === 'object' && 'image_url' in result) {
           const url = (result as any).image_url;
-          if (lastInjectedImage.current) {
-            // Already injected in this conversation — skip
+          if (planImage) {
+            // Already attached — skip
             isRedundantImage = true;
           } else {
-            toolImage = url;
-            lastInjectedImage.current = url;
+            planImage = url;
           }
         }
 
@@ -608,8 +435,6 @@ export default function ChatPanel({
         }
       }
 
-      if (attachedImg) lastInjectedImage.current = attachedImg;
-
       setMessages(current => [...current.slice(0, -1), {
         role: 'assistant',
         content: fullPlanGeneration && toolCalls[0]?.name === 'get_storey_plan_image'
@@ -619,18 +444,22 @@ export default function ChatPanel({
       }]);
 
       // Relay server turns; confirmations and captures require the editor.
+      const previous = replayIndex === undefined ? liveHistory.current : null;
+      const update = workingUpdate(context,attention.state.areas,previous?.snapshot);
+      const prefix = previous?.messages ?? previousMessages.map(({role,content})=>({role,content}));
       let turn: ConversationTurn | null = {
-        messages: historyMsgs.map(({ attachment: _attachment, ...message }) => message),
+        messages: [...prefix, {role:'user',content:update.prefix + userMsg.content}],
         round: 0,
       };
-      let receipts: string[] | undefined;
+      let changed = false;
       while (turn) {
         controller.signal.throwIfAborted();
+        const attached = toolImage ?? planImage;
         const res = await fetchConversation(
           turn.messages,
-          ai,
+          toolImage ? { ...ai, planVision: undefined } : ai,
           { ...context, items: liveItems.current },
-          toolImage,
+          attached,
           (chunk: string, isThinking: boolean) => {
             setMessages(m => {
               const copy = [...m];
@@ -644,11 +473,27 @@ export default function ChatPanel({
           controller.signal, turn.round, receipts
         );
         controller.signal.throwIfAborted();
+        const wire = res.next?.messages ?? [
+          ...turn.messages,
+          ...(receipts ? [{ role:'user' as const,content:'[Tool results]\n'+receipts.join('\n') }] : []),
+          {role:'assistant' as const,content:res.text},
+        ];
+        if (res.visionInput) {
+          if (res.next) wire[wire.length - 2] = res.visionInput;
+          else wire.splice(wire.length - 1, 0, res.visionInput);
+        } else if (attached && wire.length >= 2) {
+          const index = wire.length - 2;
+          wire[index] = { ...wire[index], image: attached };
+        }
+        liveHistory.current = { snapshot: update.snapshot, messages: wire };
+        planImage = null;
         toolImage = null;
 
         const roundToolUses = res.toolUses;
 
         if (roundToolUses.length === 0) {
+          // Ending silently after a change is fine; ending with nothing at all must be said.
+          if (!res.text?.trim() && !changed) throw new Error(makeT(lang)("The model stopped without answering or acting. Try again, or choose another model in the AI settings."));
           break;
         }
 
@@ -665,9 +510,12 @@ export default function ChatPanel({
           const tArgs = toolUse.input as Record<string, unknown>;
 
           let result: unknown;
-          if (batchRejected && !READ_ONLY_TOOLS.has(tName)) {
+          if (tName === 'get_attention_areas' && toolImage && ['reference', 'model'].includes(String(tArgs.detail))) {
+            result = { error: 'One image per turn. Request this image in your next tool call.' };
+          } else if (batchRejected && !READ_ONLY_TOOLS.has(tName)) {
             result = { error: `Annulé car l'action précédente a été refusée par l'utilisateur. Motif : ${rejectionReason}` };
           } else {
+            setRunningTool({ name: tName, args: tArgs, result: undefined });
             try {
               result = tName === 'execute_script'
                 ? await runCodeMode(tArgs.code, liveItems.current, catalogue, controller.signal)
@@ -682,6 +530,10 @@ export default function ChatPanel({
             }
           }
 
+          // Let React apply this change first: the next action computes on the current project and
+          // is refused ("the project changed") when the previous one lands in the middle of it.
+          if (!READ_ONLY_TOOLS.has(tName) && !(result as { error?: unknown } | null)?.error) changed = true;
+          if (!READ_ONLY_TOOLS.has(tName)) await new Promise(resolve => setTimeout(resolve, 16));
           controller.signal.throwIfAborted();
           // If the tool executed successfully and returned updated geometry, propagate shifts and property changes to subsequent tool uses!
           if (result && typeof result === 'object' && 'updated_geom' in result && (result as any).success && !(result as any).error) {
@@ -691,14 +543,19 @@ export default function ChatPanel({
 
           // Images (capture_view, get_storey_floorplan…) travel as real images, not as base64 text.
           const detached = detachToolImage(compactChatToolResult(tName, result, lang));
-          if (detached.image) toolImage = detached.image;
-          toolResultParts.push(`${tName}: ${JSON.stringify(detached.result)}`);
-          roundToolResults.push({ name: tName, args: tArgs, result });
+          if (detached.image) {
+            if (tName === 'get_storey_plan_image' || tName === 'get_storey_floorplan') { planImage = detached.image; planStorey.current = focusStorey; }
+            else toolImage = detached.image;
+          }
+          toolResultParts.push(tName === 'get_storey_floorplan' && detached.image ? planReceipt(detached.result) : `${tName}: ${JSON.stringify(detached.result)}`);
+          // Area contents and crops belong to the live request only.
+          roundToolResults.push({ name: tName, args: tArgs, result: tName === 'get_attention_areas' && !(result as any)?.error ? { success: true } : result });
           if (result && typeof result === 'object' && 'id' in result && !(result as any).error) {
             const id = (result as { id: string }).id;
             setTimeout(() => setSelection([id]), 100);
           }
         }
+        setRunningTool(null);
         // Update last assistant message with all tool calls at once
         setMessages(m => {
           const copy = [...m];
@@ -730,16 +587,17 @@ export default function ChatPanel({
         const last = copy[copy.length - 1];
         if (controller.signal.aborted) return m;
         if (last.role === 'assistant' && !last.content && !last.thinking) {
-          copy[copy.length - 1] = { role: 'assistant', content: `❌ Error: ${(err as Error).message}` };
+          copy[copy.length - 1] = { role: 'assistant', content: `${ERROR_PREFIX}${(err as Error).message}` };
         } else {
-          copy.push({ role: 'assistant', content: `❌ Error: ${(err as Error).message}` });
+          copy.push({ role: 'assistant', content: `${ERROR_PREFIX}${(err as Error).message}` });
         }
         return copy;
       });
     } finally {
+      if (abortControllerRef.current === controller || !abortControllerRef.current) setRunningTool(null);
       if (abortControllerRef.current === controller) { abortControllerRef.current = null; setBusy(false); }
     }
-  }, [historyLoaded, saveHistory, messages, ai, items, catalogue, focusStorey, lang, selection, addItem, updateItem, deleteItems, injectIfc, setSelection, view2d, executeToolWithValidation]);
+  }, [attention.state.areas, historyLoaded, saveHistory, messages, ai, items, catalogue, focusStorey, lang, selection, addItem, updateItem, deleteItems, injectIfc, setSelection, view2d, executeToolWithValidation]);
 
   useEffect(() => {
     if (chatPrompt && !busy && !changingHistory && historyLoaded) {
@@ -761,20 +619,20 @@ export default function ChatPanel({
 
   const actionGroups = lang === 'fr' ? [
     {
-      title: '📍 Calibration & Cotation',
+      title: 'Calibration & Cotation',
       items: [
         { label: 'Poser des jalons aux angles', text: 'Poser des jalons de calibration aux angles structurels du bâtiment' },
         { label: 'Générer les cotations de l\'image', text: 'Générer les cotations (dimensions) vues sur l\'image' },
       ]
     },
     {
-      title: '🏗️ Modélisation Globale',
+      title: 'Modélisation Globale',
       items: [
         { label: 'Créer tous les éléments possibles', text: 'Créer tous les items possibles depuis le plan de l\'étage' },
       ]
     },
     {
-      title: '🧱 Création Sélective',
+      title: 'Création Sélective',
       items: [
         { label: 'Créer les murs', text: 'Crée les murs visibles sur le plan' },
         { label: 'Créer les pièces / espaces', text: 'Crée les pièces visibles sur le plan' },
@@ -783,7 +641,7 @@ export default function ChatPanel({
       ]
     },
     {
-      title: '⚡ Outils & Analyse',
+      title: 'Outils & Analyse',
       items: [
         { label: 'Analyser le plan d\'étage', text: 'Analyse le plan de l\'étage' },
         { label: 'Exporter le plan en IFC', text: 'Exporte l\'IFC' },
@@ -791,20 +649,20 @@ export default function ChatPanel({
     }
   ] : [
     {
-      title: '📍 Calibration & Dimensioning',
+      title: 'Calibration & Dimensioning',
       items: [
         { label: 'Place calibration markers', text: 'Place calibration markers on building structural corners' },
         { label: 'Generate image dimensions', text: 'Generate dimensions visible on the image' },
       ]
     },
     {
-      title: '🏗️ Complete Modeling',
+      title: 'Complete Modeling',
       items: [
         { label: 'Create every possible item', text: 'Create every possible item from the storey plan' },
       ]
     },
     {
-      title: '🧱 Selective Creation',
+      title: 'Selective Creation',
       items: [
         { label: 'Create walls', text: 'Create the walls visible on the plan' },
         { label: 'Create rooms', text: 'Create the rooms visible on the plan' },
@@ -813,7 +671,7 @@ export default function ChatPanel({
       ]
     },
     {
-      title: '⚡ Analysis & Tools',
+      title: 'Analysis & Tools',
       items: [
         { label: 'Analyze storey plan', text: 'Analyze the storey plan' },
         { label: 'Export model to IFC', text: 'Export IFC' },
@@ -821,41 +679,32 @@ export default function ChatPanel({
     }
   ];
 
+  const hasPlan = !!(items[focusStorey] as any)?.geom?.plan?.url;
+  const suggestions = hasPlan
+    ? (fr ? ['Analyse le plan de l’étage', 'Crée les murs visibles sur le plan', 'Crée les pièces visibles sur le plan']
+      : ['Analyze the storey plan', 'Create the walls visible on the plan', 'Create the rooms visible on the plan'])
+    : (fr ? ['Résume le contenu du projet', 'Liste les pièces avec leur surface', 'Crée une pièce de 4 × 3 m']
+      : ['Summarize the project', 'List the rooms with their areas', 'Create a 4 × 3 m room']);
+  const configured = !!ai.model && !!(ai.apiKey || localAiEndpoint(ai.provider, ai.baseUrl) || findCredential(ai.credentials, 'chat', ai.provider, ai.baseUrl));
+
   return (
-    <div className="chat-panel">
+    <div className="chat-panel"
+      onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
+      onDrop={event => {
+        if (!event.dataTransfer.files.length) return;
+        event.preventDefault();
+        attachImage(event.dataTransfer.files[0]);
+      }}>
       <div className="chat-head">
-        <div className="av">AI</div>
+        <div className="av" data-ready={configured}>AI</div>
         <div className="who">
-          <div className="nm">{makeT(lang)("BIM Assistant · MCP4IFC")}</div>
-          <div className="st" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span><b>● Live</b> · {ai.provider} · {ai.model}</span>
-            {(() => {
-              const icons = {
-                text: { emoji: '📝', label: 'Text' },
-                image: { emoji: '🖼️', label: 'Image/Vision' },
-                tools: { emoji: '🔧', label: 'Function Calling' },
-                thinking: { emoji: '🧠', label: 'Extended Thinking' },
-              };
-              return (
-                <div style={{ display: 'flex', gap: 6, marginLeft: 'auto', alignItems: 'center' }}>
-                  {modelCaps ? (
-                    Object.entries(modelCaps).map(([key, enabled]) =>
-                      enabled === true && key in icons && (
-                        <span
-                          key={key}
-                          title={icons[key as keyof typeof icons].label}
-                          style={{ fontSize: 14, cursor: 'help', opacity: 0.7 }}
-                        >
-                          {icons[key as keyof typeof icons].emoji}
-                        </span>
-                      )
-                    )
-                  ) : (
-                    <span style={{ fontSize: 10, opacity: 0.4 }}>discovering...</span>
-                  )}
-                </div>
-              );
-            })()}
+          <div className="nm">{makeT(lang)("BIM assistant")}</div>
+          <div className="st">
+            {configured
+              ? <span className="model" title={`${ai.provider} · ${ai.model}`}>{ai.model}</span>
+              : <span>{makeT(lang)("Not configured")}</span>}
+            {configured && modelCaps?.image && <span title={makeT(lang)("Reads images")}><Eye size={12} aria-label={makeT(lang)("Reads images")} /></span>}
+            {configured && modelCaps?.tools && <span title={makeT(lang)("Edits the project")}><Wrench size={11} aria-label={makeT(lang)("Edits the project")} /></span>}
           </div>
         </div>
         <div className="actions">
@@ -910,7 +759,7 @@ export default function ChatPanel({
         })}
       </section>}
 
-      {modelCaps?.image === false && !modelCaps.unverified && (attachment || (items[focusStorey] as any)?.geom?.plan?.url) && (
+      {!ai.planVision?.enabled && modelCaps?.image === false && !modelCaps.unverified && (attachment || (items[focusStorey] as any)?.geom?.plan?.url) && (
         <p role="status" style={{ margin: '6px 10px', padding: '6px 8px', fontSize: 11.5, borderRadius: 6, background: 'color-mix(in oklch, var(--warn, #c77700) 14%, transparent)', color: 'var(--ink)' }}>
           {makeT(lang)("This model cannot read images: the AI will not see the storey plan. Choose a model with vision (Claude, GPT, Gemini…) in the AI settings.")}
         </p>
@@ -921,108 +770,23 @@ export default function ChatPanel({
         ref={bodyRef}
         onScroll={({ currentTarget }) => {
           followLatest.current = currentTarget.scrollHeight - currentTarget.clientHeight - currentTarget.scrollTop <= 24;
+          setAtLatest(followLatest.current);
           try {
             localStorage.setItem(positionKey, followLatest.current ? 'bottom' : String(currentTarget.scrollTop));
           } catch {}
         }}
       >
         {messages.map((m, i) => {
-          if (m.role === 'assistant' && m.tools?.length) {
-            const allTools = m.tools;
-            const isDup = (t: ToolCall) => t.result && typeof t.result === 'object' && 'duplicate' in (t.result as object) && (t.result as any).duplicate === true;
-            const hasErr = (t: ToolCall) => t.result && typeof t.result === 'object' && 'error' in (t.result as object);
-            const createdCount = allTools.filter(t => !isDup(t) && !hasErr(t)).length;
-            const dupCount = allTools.filter(isDup).length;
-            const errorCount = allTools.filter(hasErr).length;
-            const toolsCopyText = allTools.map(tc =>
-              `[${tc.name}] ${JSON.stringify(tc.args)}\n→ ${JSON.stringify(tc.result)}`
-            ).join('\n');
-            const fullCopyText = [m.thinking && `<thinking>\n${m.thinking}\n</thinking>`, toolsCopyText, m.content].filter(Boolean).join('\n\n');
-            return (
-              <div key={i}>
-                {m.thinking && (
-                  <div className="thinking-block">
-                    <details>
-                      <summary>
-                        <div className="icon">🧠</div>
-                        <span>{makeT(lang)("Thought")}</span>
-                        <svg className="chevron" width="10" height="10" viewBox="0 0 20 20"><path d="M5 7.5l5 5 5-5" stroke="currentColor" strokeWidth="2.5" fill="none" strokeLinecap="round" /></svg>
-                      </summary>
-                      <div className="content">{m.thinking}</div>
-                    </details>
-                  </div>
-                )}
-                <div className="msg assistant">
-                  <div className="tool-call">
-                    <div className="head" style={{ marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6, fontSize: 10 }}>
-                      <svg width="11" height="11" viewBox="0 0 20 20"><path d="M10 2l1.5 4.5L16 8l-4.5 1.5L10 14l-1.5-4.5L4 8l4.5-1.5z" fill="currentColor" /></svg>
-                      <span style={{ opacity: 0.7 }}>{allTools.length} {makeT(lang)("calls")}</span>
-                      {createdCount > 0 && <span className="st">✓ {createdCount}</span>}
-                      {dupCount > 0 && <span className="st" style={{ color: 'oklch(0.6 0.18 200)' }}>⊘ {dupCount} {makeT(lang)("dupl.")}</span>}
-                      {errorCount > 0 && <span className="st" style={{ color: 'oklch(0.6 0.18 25)' }}>✗ {errorCount}</span>}
-                      <button
-                        onClick={() => navigator.clipboard.writeText(fullCopyText)}
-                        title={makeT(lang)("Copy")}
-                        style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer', padding: '2px 4px', opacity: 0.5, fontSize: 10 }}
-                      >⎘</button>
-                    </div>
-                    {allTools.map((tc, ti) => {
-                      if (tc.name === 'execute_script') {
-                        const code = String(tc.args.code ?? '');
-                        return (
-                          <div key={ti} className="res">
-                            <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 160, overflow: 'auto' }}>{JSON.stringify(tc.result, null, 2)}</pre>
-                            <details>
-                              <summary>JavaScript</summary>
-                              <button className="btn" onClick={() => navigator.clipboard.writeText(code)}>{makeT(lang)("Copy")}</button>
-                              <pre style={{ overflow: 'auto', maxHeight: 240 }}><code>{code}</code></pre>
-                            </details>
-                          </div>
-                        );
-                      }
-                      const isToolDup = isDup(tc);
-                      const isToolErr = hasErr(tc);
-                      const statusColor = isToolErr ? 'oklch(0.6 0.18 25)' : isToolDup ? 'oklch(0.6 0.18 200)' : undefined;
-                      const statusLabel = isToolErr ? '✗ error' : isToolDup ? '⊘ doublon' : '✓ ok';
-                      return (
-                        <details key={ti} open={allTools.length === 1 || isToolErr} style={ti > 0 ? { marginTop: 4, borderTop: '1px solid var(--border)', paddingTop: 4 } : {}}>
-                          <summary style={{ cursor: 'pointer', listStyle: 'none', display: 'flex', alignItems: 'center', gap: 6 }}>
-                            <svg width="11" height="11" viewBox="0 0 20 20"><path d="M10 2l1.5 4.5L16 8l-4.5 1.5L10 14l-1.5-4.5L4 8l4.5-1.5z" fill="currentColor" /></svg>
-                            <span className="nm" style={{ opacity: isToolDup ? 0.5 : 1 }}>{tc.name}</span>
-                            <span className="st" style={{ color: statusColor }}>{statusLabel}</span>
-                          </summary>
-                          <div className="args" style={{ marginTop: 4 }}>
-                            {Object.entries(tc.args).map(([k, v], j, arr) => (
-                              <span key={k}>{k}=<span>{compactToolArg(v)}</span>{j < arr.length - 1 ? ', ' : ''}</span>
-                            ))}
-                          </div>
-                          <div className="res" style={tc.name === 'generate_visualization' ? { paddingTop: 4 } : { fontFamily: 'var(--font-mono)', fontSize: 10.5, whiteSpace: 'pre-wrap', maxHeight: 160, overflow: 'auto' }}>
-                            {tc.name === 'generate_visualization' ? (
-                              <VisualizationCard toolCall={tc} lang={lang} />
-                            ) : typeof tc.result === 'object' && tc.result && 'image_url' in tc.result ? (
-                              <div style={{ marginTop: 8 }}>
-                                <img src={(tc.result as any).image_url} alt="tool result" style={{ maxWidth: '100%', maxHeight: 300, borderRadius: 4 }} />
-                              </div>
-                            ) : (
-                              <>→ {typeof tc.result === 'object' ? JSON.stringify(tc.result, null, 2) : String(tc.result)}</>
-                            )}
-                          </div>
-                        </details>
-                      );
-                    })}
-                    {m.content && <div className="text-after" style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--border)', opacity: 0.8 }}>{m.content}</div>}
-                  </div>
-                </div>
-              </div>
-            );
-          }
+          // An empty answer is either still being written (see the status below) or was stopped.
+          if (m.role === 'assistant' && !m.content && !m.thinking && !m.tools?.length) return null;
+          const error = m.role === 'assistant' && m.content?.startsWith(ERROR_PREFIX) ? m.content.slice(ERROR_PREFIX.length) : null;
+          const asked = messages.slice(0, i).map(message => message.role).lastIndexOf('user');
           return (
-            <div key={i}>
+            <div key={i} className="chat-turn">
               {m.role === 'assistant' && m.thinking && (
                 <div className="thinking-block">
                   <details>
                     <summary>
-                      <div className="icon">🧠</div>
                       <span>{makeT(lang)("Thought")}</span>
                       <svg className="chevron" width="10" height="10" viewBox="0 0 20 20"><path d="M5 7.5l5 5 5-5" stroke="currentColor" strokeWidth="2.5" fill="none" strokeLinecap="round" /></svg>
                     </summary>
@@ -1030,145 +794,72 @@ export default function ChatPanel({
                   </details>
                 </div>
               )}
-              <div className={`msg ${m.role}`}>
-                <div className="bubble">
-                  {(m.content || '').split('\n').map((line, j) => (
-                    <div key={j} style={{ fontFamily: line.startsWith('•') || line.startsWith('`') ? 'var(--font-mono)' : undefined, fontSize: line.startsWith('•') ? 11 : undefined }}>
-                      {line || '\u00A0'}
-                    </div>
-                  ))}
-                  {m.role === 'user' && (
-                    <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 8, borderTop: '1px solid rgba(255,255,255,0.15)', paddingTop: 6 }}>
-                      <button
-                        onClick={() => setInput(m.content)}
-                        title={makeT(lang)("Edit / Copy to input")}
-                        style={{ background: 'none', border: 'none', cursor: 'pointer', opacity: 0.65, fontSize: 10, padding: '2px 4px', color: 'inherit', display: 'flex', alignItems: 'center', gap: 3, transition: 'opacity 0.2s' }}
-                        onMouseEnter={(e) => e.currentTarget.style.opacity = '1'}
-                        onMouseLeave={(e) => e.currentTarget.style.opacity = '0.65'}
-                      >
-                        <span>✏️</span>
-                        <span>{makeT(lang)("Edit")}</span>
-                      </button>
-                      <button
-                        disabled={busy}
-                        onClick={() => send(m.content ?? '', m.attachment, i)}
-                        title={makeT(lang)("Re-run this request")}
-                        style={{ background: 'none', border: 'none', cursor: 'pointer', opacity: 0.65, fontSize: 10, padding: '2px 4px', color: 'inherit', display: 'flex', alignItems: 'center', gap: 3, transition: 'opacity 0.2s' }}
-                        onMouseEnter={(e) => e.currentTarget.style.opacity = '1'}
-                        onMouseLeave={(e) => e.currentTarget.style.opacity = '0.65'}
-                      >
-                        <span>🔄</span>
-                        <span>{makeT(lang)("Re-run")}</span>
-                      </button>
-                    </div>
-                  )}
-                  {m.role === 'assistant' && (m.content || m.thinking) && (
-                    <button
-                      onClick={() => navigator.clipboard.writeText([m.thinking && `<thinking>\n${m.thinking}\n</thinking>`, m.content].filter(Boolean).join('\n\n'))}
-                      title={makeT(lang)("Copy")}
-                      style={{ display: 'block', marginTop: 6, background: 'none', border: 'none', cursor: 'pointer', opacity: 0.4, fontSize: 11, padding: '2px 0', textAlign: 'left' }}
-                    >⎘</button>
-                  )}
+              {!!m.tools?.length && <ToolCalls calls={m.tools} lang={lang} />}
+              {error !== null ? (
+                <div className="chat-error" role="alert">
+                  <TriangleAlert size={15} aria-hidden="true" />
+                  <div>
+                    <p>{error}</p>
+                    {asked >= 0 && i === messages.length - 1 && <button type="button" className="btn" disabled={busy}
+                      onClick={() => send(messages[asked].content ?? '', messages[asked].attachment, asked)}>{makeT(lang)("Retry")}</button>}
+                  </div>
                 </div>
-              </div>
+              ) : (m.content || m.attachment) && (
+                <div className={`msg ${m.role}`}>
+                  <div className="bubble">
+                    {m.attachment && <img className="chat-attachment" src={m.attachment} alt={makeT(lang)("[Image attached]")} />}
+                    {m.role === 'assistant' ? <ChatText text={m.content ?? ''} /> : <div className="chat-plain">{m.content}</div>}
+                  </div>
+                </div>
+              )}
+              {error === null && i > 0 && (m.role === 'user' || m.content) && (
+                <div className={`msg-actions ${m.role}`}>
+                  {m.role === 'user' && <>
+                    <button type="button" title={makeT(lang)("Edit / Copy to input")} aria-label={makeT(lang)("Edit / Copy to input")}
+                      onClick={() => { setInput(m.content ?? ''); inputRef.current?.focus(); }}><Pencil size={13} aria-hidden="true" /></button>
+                    <button type="button" disabled={busy} title={makeT(lang)("Re-run this request")} aria-label={makeT(lang)("Re-run this request")}
+                      onClick={() => send(m.content ?? '', m.attachment, i)}><RotateCcw size={13} aria-hidden="true" /></button>
+                  </>}
+                  <CopyButton text={m.content ?? ''} lang={lang} />
+                </div>
+              )}
             </div>
           );
         })}
 
-        {busy && (() => {
-          const last = messages[messages.length - 1];
-          const waiting = !last || last.role !== 'assistant' || (!last.content && !last.thinking);
-          return waiting ? (
-            <div className="msg assistant">
-              <div className="bubble" style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                {[0, 0.2, 0.4].map((delay, i) => (
-                  <span key={i} style={{ width: 6, height: 6, borderRadius: 999, background: 'var(--ink-3)', animation: `pulse1 1.2s infinite ${delay}s` }} />
-                ))}
-              </div>
-            </div>
-          ) : null;
-        })()}
+        {messages.length === 1 && !busy && (
+          <div className="suggested-prompts">
+            {suggestions.map(text => <button key={text} type="button" onClick={() => { setInput(text); inputRef.current?.focus(); }}>{text}</button>)}
+          </div>
+        )}
 
+        {busy && (() => {
+          if (runningTool?.name === 'generate_visualization') return <VisualizationCard toolCall={runningTool} lang={lang} />;
+          const last = messages[messages.length - 1];
+          const waiting = runningTool || last?.role !== 'assistant' || (!last.content && !last.thinking);
+          return waiting && (
+            <div className="chat-status" role="status">
+              <span className="chat-spinner" aria-hidden="true" />
+              {runningTool ? `${toolLabel(runningTool.name, lang)}…` : makeT(lang)("Thinking…")}
+            </div>
+          );
+        })()}
       </div>
 
-      <div className="chat-input-area" style={{ borderTop: '1px solid var(--border)', background: 'var(--panel-1)', position: 'relative' }}>
+      <div className="chat-input-area">
+        {!atLatest && !showActionsMenu && <button type="button" className="chat-latest" onClick={() => {
+          followLatest.current = true;
+          bodyRef.current?.scrollTo({ top: bodyRef.current.scrollHeight });
+        }}><ArrowDown size={13} aria-hidden="true" /> {makeT(lang)("Latest messages")}</button>}
         {showActionsMenu && (
-          <div
-            className="actions-menu-popover"
-            style={{
-              position: 'absolute',
-              bottom: '100%',
-              left: 12,
-              right: 12,
-              marginBottom: 8,
-              background: 'var(--panel-2)',
-              backdropFilter: 'blur(12px)',
-              border: '1px solid var(--border)',
-              borderRadius: 12,
-              boxShadow: '0 10px 25px -5px rgba(0,0,0,0.3), 0 8px 10px -6px rgba(0,0,0,0.3)',
-              maxHeight: 320,
-              overflowY: 'auto',
-              zIndex: 100,
-              padding: 12,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 12
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 6 }}>
-              <span style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 700, color: 'var(--ink-2)', opacity: 0.8 }}>
-                ⚡ {makeT(lang)("AI Quick Actions")}
-              </span>
-              <button
-                onClick={() => setShowActionsMenu(false)}
-                style={{ background: 'none', border: 'none', color: 'var(--ink-2)', cursor: 'pointer', fontSize: 12, fontWeight: 'bold' }}>
-                ✕
-              </button>
-            </div>
-            {actionGroups.map((group, gIdx) => (
-              <div key={gIdx} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--accent)', opacity: 0.9 }}>
-                  {group.title}
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 4 }}>
-                  {group.items.map((item, iIdx) => (
-                    <button
-                      key={iIdx}
-                      onClick={() => {
-                        send(item.text);
-                        setShowActionsMenu(false);
-                      }}
-                      style={{
-                        textAlign: 'left',
-                        background: 'var(--panel-1)',
-                        border: '1px solid var(--border)',
-                        borderRadius: 6,
-                        padding: '6px 10px',
-                        fontSize: 11.5,
-                        color: 'var(--ink)',
-                        cursor: 'pointer',
-                        transition: 'all 0.2s',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                      }}
-                      onMouseEnter={(e) => {
-                        e.currentTarget.style.background = 'var(--accent)';
-                        e.currentTarget.style.color = 'var(--bg)';
-                        e.currentTarget.style.borderColor = 'var(--accent)';
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.background = 'var(--panel-1)';
-                        e.currentTarget.style.color = 'var(--ink)';
-                        e.currentTarget.style.borderColor = 'var(--border)';
-                      }}
-                    >
-                      <span>{item.label}</span>
-                      <span style={{ opacity: 0.6, fontSize: 10 }}>➔</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
+          <div className="actions-menu-popover" onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setShowActionsMenu(false); } }}>
+            {actionGroups.map(group => (
+              <section key={group.title}>
+                <h4>{group.title}</h4>
+                {group.items.map(item => (
+                  <button key={item.label} type="button" disabled={busy} onClick={() => { send(item.text); setShowActionsMenu(false); }}>{item.label}</button>
+                ))}
+              </section>
             ))}
           </div>
         )}
@@ -1189,18 +880,27 @@ export default function ChatPanel({
         <div className="chat-input">
           <div className="assistant-context">
             {makeT(lang)('Context')}: {items[focusStorey]?.name ?? makeT(lang)('Project')}
-            {' · '}{selection.length} {t('selected')}
+            {selection.length > 0 && <>{' · '}{selection.length} {t('selected')}</>}
           </div>
-          {selection.length > 0 && (
-            <span className="ctx-chip">@{selection.length} {t('selected')}</span>
-          )}
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <button type="button" className="btn" onClick={() => attention.start.current()}>
+              {fr ? 'Zone d’attention' : 'Attention area'}{window.innerWidth >= 1024 && ' (A)'}
+            </button>
+            {attention.state.areas.map(area => <button key={area.number} className="btn" title={area.instruction}
+              onClick={() => attention.set({ areas: attention.state.areas, editing: area.number })}>#{area.number}</button>)}
+          </div>
           <textarea
+            ref={inputRef}
+            onPaste={event => {
+              const image = [...event.clipboardData.files].find(file => file.type.startsWith('image/'));
+              if (image) { event.preventDefault(); attachImage(image); }
+            }}
             placeholder={makeT(lang)("Describe what you want…")}
             aria-label={makeT(lang)("Describe what you want…")}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(input, attachment); }
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(input, attachment); }
             }}
             rows={2}
           />
@@ -1216,6 +916,8 @@ export default function ChatPanel({
 
             <button
               className="icon-btn text-accent"
+              aria-expanded={showActionsMenu}
+              aria-label={makeT(lang)("AI Quick Actions")}
               onClick={() => setShowActionsMenu(!showActionsMenu)}
               title={makeT(lang)("AI Quick Actions")}
               style={{

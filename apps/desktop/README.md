@@ -51,6 +51,29 @@ Current limits:
   require administrator authentication. On macOS, **Download update** opens the
   DMG download because the distributed app is unsigned.
 
+## AI roles
+
+**Settings → AI** has three roles, each with a provider, URL, key and model:
+
+| Role | Required | Without it |
+|---|---|---|
+| Assistant: chats and edits the project | yes | no built-in chat |
+| Plan reading: describes a floor plan for the assistant | no | the assistant reads the plan itself |
+| Image generation: renders asked for in the chat | no | no renders |
+
+An optional role reuses the assistant's key when it uses the same provider and address. Local
+servers work for every role.
+
+**Plan reading** receives storey plans and attached images with a short extraction prompt. An
+assistant that reads images still receives the original image, with the description as hints.
+Otherwise it works from the description alone, which is less precise. If the analysis fails,
+the request stops. See [ADR 0022](../../docs/adr/0022-optional-vision-model-for-floor-plans.md).
+
+**Image generation** can use the assistant's provider (address and key) when that provider also
+makes images: Gemini, OpenAI, Hugging Face or an OpenAI-compatible server. The image appears
+in the chat. It is off by default and images only (no video). It receives the render
+description and element counts, not the model.
+
 ## Local MCP server
 
 While the app is open, an MCP client (Claude Code, Claude Desktop…) can read
@@ -124,7 +147,7 @@ Streamable HTTP server. Beware: `codex mcp add` rewrites and reorders
 Each change (creation, update, deletion) shows as a preview in
 the editor and waits for **Accept** or **Refuse**. A request without an answer expires after
 120 s. Once accepted, the change is saved in the project's
-`.skaitch` file. `generate_visualization` is not available on the desktop.
+`.skaitch` file. `generate_visualization` is not available through the desktop MCP server; use the built-in chat.
 
 Calls are handled one by one: a second call waits for the first to be accepted,
 refused or expired. Set your client's tool timeout to at least

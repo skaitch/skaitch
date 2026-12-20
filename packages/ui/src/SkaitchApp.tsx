@@ -42,6 +42,7 @@ import { checkRoundTrip, fixRoundTripProblems } from './lib/roundTripCheck';
 import ElementLibraryPanel from './components/panels/ElementLibraryPanel';
 import { DEFAULT_DOOR_ID, DEFAULT_WINDOW_ID, DEFAULT_FURNITURE_ID, getElementDef, BUILTIN_CATALOGUE, loadUserLibrary, type ElementDef } from '@skaitch/core/data/elementCatalogue';
 
+import { AttentionProvider, useAttentionControls } from './components/Attention';
 import { Minimap, SnapControl, ZoomBox, TOOLBAR_TYPES, WallOpacityControl, TYPE_KEYS, TYPE_ICONS, ImportOverlay } from './components/EditorWidgets';
 
 
@@ -49,7 +50,10 @@ import { Minimap, SnapControl, ZoomBox, TOOLBAR_TYPES, WallOpacityControl, TYPE_
 const UI_STATE_KEY = 'skaitch:ui-state';
 
 /** The shared editor application; the host app supplies its platform services. */
-export default function SkaitchApp({ platform }: { platform: SkaitchPlatform }) {
+export default function SkaitchApp(props: { platform: SkaitchPlatform }) {
+  return <AttentionProvider><Editor {...props}/></AttentionProvider>;
+}
+function Editor({ platform }: { platform: SkaitchPlatform }) {
   const [winW, setWinW] = useState(() => window.innerWidth);
   useEffect(() => {
     const h = () => setWinW(window.innerWidth);
@@ -177,6 +181,11 @@ export default function SkaitchApp({ platform }: { platform: SkaitchPlatform }) 
   const [query, setQuery] = useState('');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const chatStorageKey = JSON.stringify([uid, activeProjectId]);
+  const attention = useAttentionControls(JSON.stringify([uid, activeProjectId, focusStorey]), () => {
+    setView('2d');
+    setTool('select');
+    if (isMobile) setChatOpen(false);
+  });
   const chatOpen = uiState.chatOpenFor === chatStorageKey;
   const setChatOpen = (open: boolean) => persistUi({ chatOpenFor: open ? chatStorageKey : null });
   const restoreChatOnRefresh = useRef({ key: uiState.chatOpenFor, projectId: uiState.activeProjectId });
@@ -358,6 +367,7 @@ export default function SkaitchApp({ platform }: { platform: SkaitchPlatform }) 
     ai,
     setAi,
     onError: error => setRtToast({ ok: false, msg: error.message }),
+    attentionAreas: attention.state.areas,
     getView: readViewport, setView: controlViewport, captureView: captureViewport,
     flushProject: async () => {
       const current = currentItemsRef.current;
@@ -697,8 +707,9 @@ export default function SkaitchApp({ platform }: { platform: SkaitchPlatform }) 
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         if (selection.length) { e.preventDefault(); deleteItems(selection); setSelection([]); }
       } else if (e.key === 'Escape') {
-        setSelection([]); setTool('select');
-      } else if (e.key === 'v' || e.key === 'V') setTool('select');
+        attention.clear(); setSelection([]); setTool('select');
+      } else if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'a') attention.start();
+      else if (e.key === 'v' || e.key === 'V') setTool('select');
       else if (e.key === 'w' || e.key === 'W') setTool('Wall');
       else if (e.key === 'd' || e.key === 'D') setTool('Door');
       else if (e.key === 'f' || e.key === 'F') setTool('Window');
@@ -1022,6 +1033,11 @@ export default function SkaitchApp({ platform }: { platform: SkaitchPlatform }) 
           </svg>
           <span className="key">C</span>
         </button>
+        <button className={`tool${attention.state.mode?' active':''}`} data-tip={lang==='fr'?'Zone d’attention (A)':'Attention area (A)'} aria-label={lang==='fr'?'Zone d’attention':'Attention area'} onClick={attention.start}>
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor"><rect x="2" y="2" width="16" height="16" strokeDasharray="3 2"/><circle cx="10" cy="10" r="3"/></svg>
+          <span className="key">A</span>
+        </button>
+        {attention.state.areas.length>0&&<button className="tool" aria-pressed={!attention.state.hidden} onClick={attention.toggle} title={lang==='fr'?'Afficher ou masquer les zones':'Toggle areas'}>{attention.state.hidden?'○':'◉'} {attention.state.areas.length}</button>}
         <button className={`tool${tool === 'Marker' ? ' active' : ''}`} data-tip={makeT(lang)("Marker (J)")} onClick={() => setTool('Marker')}>
           <svg width="16" height="16" viewBox="0 0 20 20"><path d="M10 2c-3.3 0-6 2.7-6 6 0 4.5 6 10 6 10s6-5.5 6-10c0-3.3-2.7-6-6-6zm0 8.5c-1.4 0-2.5-1.1-2.5-2.5S8.6 5.5 10 5.5s2.5 1.1 2.5 2.5S11.4 10.5 10 10.5z" fill="currentColor" /></svg>
           <span className="key">J</span>

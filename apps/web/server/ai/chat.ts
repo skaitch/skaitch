@@ -44,9 +44,10 @@ export async function fetchLLM(
     ];
     const contents = history.map((m, idx) => {
       const parts: any[] = [{ text: m.content }];
-      if (image && idx === history.length - 1 && m.role === 'user') {
-        const mime = image.split(';')[0].split(':')[1];
-        const data = image.split(',')[1];
+      const picture = idx === history.length - 1 ? image : ('image' in m ? m.image : undefined);
+      if (typeof picture === 'string' && picture && m.role === 'user') {
+        const mime = picture.split(';')[0].split(':')[1];
+        const data = picture.split(',')[1];
         parts.push({ inline_data: { mime_type: mime, data } });
       }
       return { role: m.role === 'assistant' ? 'model' : 'user', parts };
@@ -114,9 +115,10 @@ export async function fetchLLM(
       .filter(m => m.role !== 'tool')
       .map((m, idx) => {
         let content: any = m.content ?? '';
-        if (image && idx === messages.filter(x => x.role !== 'tool').length - 1 && m.role === 'user') {
-          const mime = image.split(';')[0].split(':')[1];
-          const imgData = image.split(',')[1];
+        const picture = idx === messages.filter(x => x.role !== 'tool').length - 1 ? image : m.image;
+        if (picture && m.role === 'user') {
+          const mime = picture.split(';')[0].split(':')[1];
+          const imgData = picture.split(',')[1];
           content = [
             { type: 'image', source: { type: 'base64', media_type: mime, data: imgData } },
             { type: 'text', text: m.content ?? '' },
@@ -249,10 +251,11 @@ export async function fetchLLM(
 
   const msgs = history.map((m, idx) => {
     let content: any = m.content;
-    if (image && supportsVisionInApi && idx === history.length - 1 && m.role === 'user') {
+    const picture = idx === history.length - 1 ? image : ('image' in m ? m.image : undefined);
+    if (picture && supportsVisionInApi && m.role === 'user') {
       content = [
         { type: 'text', text: m.content },
-        { type: 'image_url', image_url: { url: image } },
+        { type: 'image_url', image_url: { url: picture } },
       ];
     }
     return { role: m.role, content };

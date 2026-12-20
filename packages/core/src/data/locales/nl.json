@@ -734,5 +734,19 @@
   "Place a point of the plan": "Een punt van de plattegrond plaatsen",
   "Calibrate the scale (2 points)": "Schaal kalibreren (2 punten)",
   "Click the second point.": "Klik op het tweede punt.",
-  "Type the real coordinates of this point:": "Typ de werkelijke coördinaten van dit punt:"
+  "Type the real coordinates of this point:": "Typ de werkelijke coördinaten van dit punt:",
+  "Creation": "Aanmaken",
+  "Removal": "Verwijdering",
+  "Reading": "Lezen",
+  "Preparation": "Voorbereiding",
+  "Image generation": "Beeldgeneratie",
+  "Thinking…": "Denkt na…",
+  "Retry": "Opnieuw proberen",
+  "Copied": "Gekopieerd",
+  "Latest messages": "Nieuwste berichten",
+  "Not configured": "Niet ingesteld",
+  "Reads images": "Leest afbeeldingen",
+  "Edits the project": "Bewerkt het project",
+  "BIM assistant": "BIM-assistent",
+  "The model stopped without answering or acting. Try again, or choose another model in the AI settings.": "Het model stopte zonder te antwoorden of iets te doen. Probeer het opnieuw of kies een ander model in de AI-instellingen."
 }

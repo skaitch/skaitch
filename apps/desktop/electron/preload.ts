@@ -42,7 +42,7 @@ contextBridge.exposeInMainWorld('skaitchDesktop', {
   },
   ai: {
     keys: () => call('ai:keys'),
-    setKey: (provider: string, baseUrl: string | undefined, secret: string) => call('ai:set-key', provider, baseUrl, secret),
+    setKey: (provider: string, baseUrl: string | undefined, secret: string, role?: 'chat' | 'render') => call('ai:set-key', provider, baseUrl, secret, role),
     request: (operation: string, data: unknown, requestId?: string) => call('ai', operation, data, requestId),
     chat: (requestId: string, data: unknown) => call('ai:chat', requestId, data),
     abort: (requestId: string) => call('ai:abort', requestId),

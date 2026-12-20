@@ -1,3 +1,5 @@
+import { AttentionOverlay, useAttention } from '../Attention';
+import { selectedBounds } from '../../lib/attention';
 import { captureSvg, nextFrame, type ViewportRef } from '../../lib/viewport';
 import ToolHint from '../ToolHint';
 import StairTypePicker from './StairTypePicker';
@@ -165,6 +167,8 @@ export default function Canvas2D({
   showDimensions = true,
   showReliability = false,
 }: Props) {
+  const attention = useAttention();
+  const areaBounds = () => selectedBounds(items,storeyId,selection);
   const [stairForm, setStairForm] = useState<StairGeom['form']>('straight');
   const [stairLanding, setStairLanding] = useState(true);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -1534,6 +1538,9 @@ export default function Canvas2D({
         ? { edges: hover.idx === 0 ? oldEdges.slice(1, -1).concat([oldEdges[oldEdges.length - 1]]) : oldEdges.filter((_: unknown, i: number) => i !== hover.idx) } : {};
       updateItem(hover.id, { geom: { ...(it as any).geom, polygon: poly.filter((_, i) => i !== hover.idx), ...edges, _edited: true, _shapeEdited: true } } as any);
       setHover(null);
+    } else if (selection.length && areaBounds().length) {
+      const r=e.currentTarget.getBoundingClientRect();
+      attention.set(s=>({areas:s.areas,menu:[Math.max(0,Math.min(r.width-250,e.clientX-r.left)),Math.max(0,Math.min(r.height-55,e.clientY-r.top))]}));
     }
   };
 
@@ -2521,6 +2528,7 @@ export default function Canvas2D({
       </svg>
 
 
+      <AttentionOverlay view={view} fr={lang==='fr'} bounds={areaBounds}/>
       {/* Vertex hint for rooms and walls */}
       {tool === 'select' && selection.some((id) => ['Room', 'Wall'].includes(items[id]?.type)) && (
         <div style={{ position:'absolute', bottom:8, left:'50%', transform:'translateX(-50%)', background:'var(--panel)', border:'1px solid var(--border)', borderRadius:5, padding:'3px 10px', fontSize:10.5, fontFamily:'var(--font-mono)', color:'var(--ink-3)', pointerEvents:'none', whiteSpace:'nowrap' }}>

@@ -16,11 +16,11 @@ export interface ModelCapabilities {
   /** The provider could not be asked: `image: false` is a guess, not a fact. */
   unverified?: boolean;
 }
-export interface AiMessage { role: 'assistant' | 'user' | 'tool'; content?: string }
+export interface AiMessage { image?: string; role: 'assistant' | 'user' | 'tool'; content?: string }
 export interface ToolUse { id: string; name: string; input: Record<string, unknown> }
 export interface AiResult { text: string; toolUses: ToolUse[] }
 
-export interface ConversationContext { items: ItemsMap; focusStorey: string; lang: string; selection: string[]; finalTxt: string; view2d?: ViewState2D }
+export interface ConversationContext { incremental?: boolean; items: ItemsMap; focusStorey: string; lang: string; selection: string[]; finalTxt: string; view2d?: ViewState2D }
 
 export interface ConversationTurn { messages: AiMessage[]; round: number }
-export interface ConversationResult extends AiResult { next: ConversationTurn | null }
+export interface ConversationResult extends AiResult { visionInput?: AiMessage; next: ConversationTurn | null }

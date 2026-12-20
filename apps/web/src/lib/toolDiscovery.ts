@@ -7,8 +7,13 @@ import type { AiMessage } from '../types/ai';
 export const LOAD_TOOLS = 'load_tools';
 /** Discovery passes allowed inside one conversation round before the answer is returned as is. */
 export const MAX_DISCOVERY_PASSES = 2;
-/** Output cap per request in discovery mode: room for ~40 tool calls, not for a runaway loop. */
-export const MAX_OUTPUT_TOKENS = 4096;
+/** Cap on the answer itself (text and tool calls): room for ~40 tool calls, not for a runaway loop. */
+export const MAX_ANSWER_TOKENS = 4096;
+/**
+ * Output cap per request, reasoning included. Reasoning models think for thousands of tokens
+ * before their first tool call: with the answer cap alone they were cut before acting.
+ */
+export const MAX_OUTPUT_TOKENS = 16_384;
 
 /**
  * MCP session tools: an external client needs them to open a project and a storey, but the

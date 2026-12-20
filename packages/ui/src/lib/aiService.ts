@@ -3,6 +3,8 @@ import type { AiMessage, ConversationContext, ConversationResult, ModelCapabilit
 
 /** What the shared chat needs from the host's AI engine (web API, Electron main process). */
 export interface AiService {
+  /** Desktop can send the source plan without the external MCP bridge's transport limit. */
+  originalFloorplan?: (items: ConversationContext['items'], storeyId: string) => unknown;
   fetchConversation(messages: AiMessage[], ai: AiConfig, context: ConversationContext, image?: string | null,
     onChunk?: (text: string, thinking: boolean) => void, signal?: AbortSignal, round?: number, receipts?: string[]): Promise<ConversationResult>;
   conversationIntent(context: ConversationContext, signal?: AbortSignal): Promise<{ name: string; args: Record<string, unknown> } | null>;
@@ -11,6 +13,9 @@ export interface AiService {
 }
 
 let service: AiService | null = null;
+
+export const originalFloorplan = (items: ConversationContext['items'], storeyId: string) =>
+  service?.originalFloorplan?.(items, storeyId);
 
 /** The host app registers its AI engine once, before the first render. */
 export function provideAiService(next: AiService) {

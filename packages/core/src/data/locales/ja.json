@@ -734,5 +734,19 @@
   "Place a point of the plan": "図面の点を配置",
   "Calibrate the scale (2 points)": "縮尺を校正（2 点）",
   "Click the second point.": "2 点目をクリックしてください。",
-  "Type the real coordinates of this point:": "この点の実座標を入力してください："
+  "Type the real coordinates of this point:": "この点の実座標を入力してください：",
+  "Creation": "作成",
+  "Removal": "削除",
+  "Reading": "読み取り",
+  "Preparation": "準備",
+  "Image generation": "画像生成",
+  "Thinking…": "考え中…",
+  "Retry": "再試行",
+  "Copied": "コピーしました",
+  "Latest messages": "最新のメッセージ",
+  "Not configured": "未設定",
+  "Reads images": "画像を読み取れます",
+  "Edits the project": "プロジェクトを編集できます",
+  "BIM assistant": "BIMアシスタント",
+  "The model stopped without answering or acting. Try again, or choose another model in the AI settings.": "モデルは回答も操作もせずに停止しました。再試行するか、AI 設定で別のモデルを選択してください。"
 }

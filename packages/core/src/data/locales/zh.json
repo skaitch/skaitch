@@ -734,5 +734,19 @@
   "Place a point of the plan": "放置平面图上的一个点",
   "Calibrate the scale (2 points)": "校准比例（2 个点）",
   "Click the second point.": "点击第二个点。",
-  "Type the real coordinates of this point:": "输入此点的实际坐标："
+  "Type the real coordinates of this point:": "输入此点的实际坐标：",
+  "Creation": "创建",
+  "Removal": "删除",
+  "Reading": "读取",
+  "Preparation": "准备",
+  "Image generation": "图像生成",
+  "Thinking…": "思考中…",
+  "Retry": "重试",
+  "Copied": "已复制",
+  "Latest messages": "最新消息",
+  "Not configured": "未配置",
+  "Reads images": "可读取图像",
+  "Edits the project": "可编辑项目",
+  "BIM assistant": "BIM 助手",
+  "The model stopped without answering or acting. Try again, or choose another model in the AI settings.": "模型未作出回答或操作就停止了。请重试，或在 AI 设置中选择其他模型。"
 }

@@ -25,8 +25,8 @@ interface SkaitchDesktopBridge {
   };
   ai: {
     keys(): Promise<{ keys: AiCredentialMeta[]; storage: 'keychain' | 'basic_text' | 'unavailable' }>;
-    setKey(provider: string, baseUrl: string | undefined, secret: string): Promise<AiCredentialMeta[]>;
-    request<T>(operation: 'models' | 'capabilities' | 'test' | 'conversation-intent' | 'conversation-adjust', data: unknown, requestId?: string): Promise<T>;
+    setKey(provider: string, baseUrl: string | undefined, secret: string, role?: 'chat' | 'render'): Promise<AiCredentialMeta[]>;
+    request<T>(operation: 'models' | 'capabilities' | 'test' | 'vision-models' | 'vision-test' | 'render' | 'conversation-intent' | 'conversation-adjust', data: unknown, requestId?: string): Promise<T>;
     chat(requestId: string, data: unknown): Promise<ConversationResult>;
     abort(requestId: string): Promise<void>;
     onChunk(listener: (event: { requestId: string; chunk: string; thinking: boolean }) => void): () => void;

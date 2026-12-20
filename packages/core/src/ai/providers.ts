@@ -25,6 +25,17 @@ export const PROVIDERS = [
   { id: 'custom', name: 'OpenAI Compatible', short: '?', live: true, models: [], fetchPath: '/v1/models' },
 ];
 
+/** Plan reading uses the OpenAI-compatible image format, so only providers that offer it. */
+export const VISION_PROVIDERS = [
+  { id: 'gemini', name: 'Google Gemini', models: ['gemini-2.5-pro', 'gemini-2.5-flash'], defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai' },
+  { id: 'openai', name: 'OpenAI', models: ['gpt-4o'], defaultBaseUrl: 'https://api.openai.com/v1' },
+  { id: 'openrouter', name: 'OpenRouter', models: [], defaultBaseUrl: 'https://openrouter.ai/api/v1' },
+  { id: 'mistral', name: 'Mistral', models: [], defaultBaseUrl: 'https://api.mistral.ai/v1' },
+  { id: 'qwen', name: 'Qwen (DashScope)', models: [], defaultBaseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1' },
+  { id: 'ollama', name: 'Ollama', models: [], defaultBaseUrl: 'http://localhost:11434' },
+  { id: 'custom', name: 'OpenAI Compatible', models: [], defaultBaseUrl: '' },
+];
+
 export const VISUALIZER_PROVIDERS = [
   { id: 'pollinations', name: 'Pollinations.ai (Free)', models: ['flux', 'flux-realism', 'any-dark', 'turbo'] },
   { id: 'gemini', name: 'Google Gemini (Imagen)', models: ['imagen-3.0-generate-002', 'imagen-3.0-capability-preview-0930'] },
@@ -34,3 +45,10 @@ export const VISUALIZER_PROVIDERS = [
   { id: 'huggingface', name: 'Hugging Face', models: ['stabilityai/stable-diffusion-3-medium', 'black-forest-labs/FLUX.1-schnell'] },
   { id: 'custom', name: 'Custom OpenAI-Compatible', models: [] }
 ];
+
+/** Image generation through the assistant's own provider, address and key (desktop). */
+export const ASSISTANT_RENDERER = 'assistant';
+
+/** The image generator matching an assistant provider, when that provider also makes images. */
+export const assistantRenderer = (provider: string) =>
+  ['gemini', 'openai', 'huggingface', 'custom'].includes(provider) ? VISUALIZER_PROVIDERS.find(p => p.id === provider) : undefined;

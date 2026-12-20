@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AssistantApi, AssistantContext } from '@skaitch/ui/platform';
 import { useMcpExecutor, type McpExecutorHandlers } from '@skaitch/ui/hooks/useMcpExecutor';
 import { runDesktopTool, serialQueue } from './mcpDispatch';
+import { publicRender } from './aiService';
 import type { DesktopMcpStatus } from './desktop';
 
 /**
@@ -21,6 +22,8 @@ export function useDesktopAssistant(context: AssistantContext): AssistantApi {
     setAlwaysValidate: value => setAi(previous => ({ ...previous, mcpAlwaysValidate: value })),
     requestBim: (operation, data) => window.skaitchDesktop.bim(operation, data),
     listProjects: () => window.skaitchDesktop.library.list(),
+    aiPreferences: publicRender,
+    generateVisualization: (args, items, config) => window.skaitchDesktop.ai.request('render', { ai: publicRender(config ?? {}), args, items }),
   };
   const { pending, renderConfirmDialog, execute } = useMcpExecutor(handlers);
   const executeRef = useRef(execute);
@@ -29,7 +32,13 @@ export function useDesktopAssistant(context: AssistantContext): AssistantApi {
   // change would otherwise skip the confirmation.
   const queueRef = useRef<ReturnType<typeof serialQueue> | null>(null);
   queueRef.current ??= serialQueue();
-  const queuedExecute = useCallback<AssistantApi['execute']>((...args) => queueRef.current!(() => executeRef.current(...args)), []);
+  const queuedExecute = useCallback<AssistantApi['execute']>((...args) => queueRef.current!(async () => {
+    // Say so before asking the user to confirm a render that cannot run.
+    if (args[0] === 'generate_visualization' && !publicRender(contextRef.current.ai)) {
+      return { error: contextRef.current.lang === 'fr' ? 'Aucun générateur d’image utilisable : choisissez-en un dans Réglages → Intelligence Artificielle.' : 'No usable image generator: choose one in Settings → AI.' };
+    }
+    return executeRef.current(...args);
+  }), []);
 
   const enabled = ai.mcpEnabled !== false;
   useEffect(() => {

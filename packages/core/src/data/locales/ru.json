@@ -734,5 +734,19 @@
   "Place a point of the plan": "Разместить точку плана",
   "Calibrate the scale (2 points)": "Калибровать масштаб (2 точки)",
   "Click the second point.": "Щёлкните вторую точку.",
-  "Type the real coordinates of this point:": "Введите реальные координаты этой точки:"
+  "Type the real coordinates of this point:": "Введите реальные координаты этой точки:",
+  "Creation": "Создание",
+  "Removal": "Удаление",
+  "Reading": "Чтение",
+  "Preparation": "Подготовка",
+  "Image generation": "Генерация изображения",
+  "Thinking…": "Думаю…",
+  "Retry": "Повторить",
+  "Copied": "Скопировано",
+  "Latest messages": "Последние сообщения",
+  "Not configured": "Не настроено",
+  "Reads images": "Читает изображения",
+  "Edits the project": "Изменяет проект",
+  "BIM assistant": "BIM-ассистент",
+  "The model stopped without answering or acting. Try again, or choose another model in the AI settings.": "Модель остановилась, не ответив и ничего не сделав. Повторите попытку или выберите другую модель в настройках ИИ."
 }

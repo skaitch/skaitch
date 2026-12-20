@@ -23,7 +23,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const rendererDir = join(here, '..', 'renderer');
 const APP_ORIGIN = 'app://skaitch';
 /** One chat round with the AI provider; the web API is capped by its serverless limit, the desktop is not. */
-const AI_CHAT_TIMEOUT_MS = 10 * 60_000;
+const AI_CHAT_TIMEOUT_MS = 15 * 60_000;
 
 /** Development only: load the renderer from the Vite dev server instead of the built files. */
 const devUrl = process.env.SKAITCH_DEV_URL;
@@ -222,7 +222,7 @@ function startDesktopAi(window: BrowserWindow) {
   // The interface language, so that AI and key messages follow it rather than the system's.
   ipcMain.on('ui:lang', (event, lang: unknown) => { if (trustedSender(event.senderFrame)) setUiLanguage(lang); });
   handle('ai:keys', async () => ({ keys: await keys.list(), storage: keyStorage() }));
-  handle('ai:set-key', async (provider: string, baseUrl: string | undefined, secret: string) => keys.set(String(provider), baseUrl ? String(baseUrl) : undefined, String(secret ?? '')));
+  handle('ai:set-key', async (provider: string, baseUrl: string | undefined, secret: string, role?: string) => keys.set(String(provider), baseUrl ? String(baseUrl) : undefined, String(secret ?? ''), role === 'render' ? 'render' : 'chat'));
   handle('ai', async (operation: string, data: unknown, requestId?: string) => {
     const controller = new AbortController();
     // With a request id, ai:abort can stop it (the model test's Cancel button).
