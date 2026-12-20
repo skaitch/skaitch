@@ -318,7 +318,7 @@ export function computeMcpModel(name: string, args: Record<string, unknown>, ite
         const thickness = args.thickness === undefined && !hasPlan && !args.coordinates_in_pixels
           ? 0.2 : parseNum(args.thickness, NaN);
         if (!Number.isFinite(thickness) || thickness <= 0 || typeof args.thickness === 'object' || typeof args.thickness === 'boolean') {
-          return { error: 'Provide a positive wall thickness in metres. Read the dimension or measure perpendicular face-to-face pixels × metres per image pixel. A calibrated estimate is acceptable. Continue with other readable walls first. No default on a plan.' };
+          return { invalidInput: true, error: 'Provide a positive wall thickness in metres. Read the dimension or measure perpendicular face-to-face pixels × metres per image pixel. A calibrated estimate is acceptable. Continue with other readable walls first. No default on a plan.' };
         }
         const wId = newId('w_mcp_');
         const wall: IfcWallEntity = {

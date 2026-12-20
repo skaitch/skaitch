@@ -37,6 +37,12 @@ export default withUsage('bim', async function handler(req: any, res: any, usage
         let payload: unknown;
         try { payload = JSON.parse(bytes.toString('utf8')); } catch { throw new InputError('JSON BIM invalide.'); }
         result = await runBimOperation(operation, payload);
+        if (operation === 'mcp-model') {
+          const outcome = record(result).result;
+          if (outcome && typeof outcome === 'object' && 'invalidInput' in outcome && outcome.invalidInput === true) {
+            throw new InputError(String(record(outcome).error));
+          }
+        }
       }
     } else {
       let payload: unknown;
