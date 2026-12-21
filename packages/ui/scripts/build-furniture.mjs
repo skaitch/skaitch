@@ -27,11 +27,31 @@ function model(name) {
   group.name = name;
   scene.add(group);
 }
+// Project a subdivided box onto a superellipsoid. Its analytic normal
+// stays continuous across the six UV seams and the extrema stay at +/- size/2.
+function cushionGeometry(w,h,d,power) {
+  const shape = new T.BoxGeometry(2,2,2,10,10,10);
+  const {position,normal} = shape.attributes;
+  const n = new T.Vector3();
+  const slope = x => Math.sign(x)*Math.abs(x)**(power-1);
+  for (let i=0;i<position.count;i++) {
+    const x=position.getX(i), y=position.getY(i), z=position.getZ(i);
+    const scale=.5 / Math.hypot(Math.abs(x)**(power/2),Math.abs(y)**(power/2),Math.abs(z)**(power/2))**(2/power);
+    position.setXYZ(i,x*w*scale,y*h*scale,z*d*scale);
+    n.set(slope(x)/w,slope(y)/h,slope(z)/d).normalize();
+    normal.setXYZ(i,n.x,n.y,n.z);
+  }
+  return shape;
+}
+
 const geometries = new Map();
 function piece(material, x,y,z, w,h,d, radius=.006, tilt=0) {
-  const key = [w,h,d,radius].join();
+  const power = material==='throw' && h>.1 ? 3.2 :
+    material==='pillow' && d<.5 ? 3.6 :
+    material==='linen' && radius>=.06 ? 6 : 0;
+  const key = [w,h,d,radius,power].join();
   if (!geometries.has(key)) {
-    const shape = radius < 0 ? new T.CylinderGeometry(w/2,d/2,h,12)
+    const shape = power ? cushionGeometry(w,h,d,power) : radius < 0 ? new T.CylinderGeometry(w/2,d/2,h,12)
       : mergeVertices(new RoundedBoxGeometry(w,h,d,radius > .025 ? 3 : 1,radius));
     geometries.set(key,shape);
   }
@@ -108,5 +128,51 @@ for(const [y,h] of [[.25,.29],[.536,.271],[.742,.13]]) {
   for(const i of signs) piece('brass',i*.084,y+.026,.281,.012,.012,.025);
   piece('brass',0,y+.026,.293,.21,.014,.014);
 }
+// Bake short-range ambient occlusion into the upholstery once, so the
+// creases retain their relief without a screen-space pass during the walk.
+function shadeUpholstery(model) {
+  model.updateMatrixWorld(true);
+  const parts = model.children.map(mesh => {
+    mesh.geometry.computeBoundingBox();
+    const box = mesh.geometry.boundingBox.clone();
+    const inset = Math.min(.022,box.getSize(new T.Vector3()).length()*.02);
+    box.expandByScalar(-inset);
+    return {mesh,box,inverse:mesh.matrixWorld.clone().invert()};
+  });
+  const samples = Array.from({length:64},(_,i) => {
+    const y = (i+.5)/32-1;
+    const r = Math.sqrt(1-y*y), angle = i*2.39996323;
+    return new T.Vector3(r*Math.cos(angle),y,r*Math.sin(angle));
+  });
+  const ray = new T.Ray(), hit = new T.Vector3(), point = new T.Vector3(), normal = new T.Vector3();
+  for (const mesh of model.children) {
+    if (!['linen','pillow','throw'].includes(mesh.material.name)) continue;
+    mesh.geometry = mesh.geometry.clone();
+    const {position,normal:normals} = mesh.geometry.attributes;
+    const color = new T.BufferAttribute(new Uint8Array(position.count*3),3,true);
+    for (let i=0;i<position.count;i++) {
+      point.fromBufferAttribute(position,i).applyMatrix4(mesh.matrixWorld);
+      normal.fromBufferAttribute(normals,i).transformDirection(mesh.matrixWorld);
+      let occlusion = 0, total = 0;
+      for (const dir of samples) {
+        const weight = dir.dot(normal);
+        if (weight<=0) continue;
+        total += weight;
+        let distance = .28;
+        for (const part of parts) {
+          if (part.mesh===mesh || part.box.isEmpty()) continue;
+          ray.set(point,dir).applyMatrix4(part.inverse);
+          if (ray.intersectBox(part.box,hit)) distance = Math.min(distance,ray.origin.distanceTo(hit));
+        }
+        occlusion += weight*(1-distance/.28)**2;
+      }
+      const light = Math.max(.24,1-1.16*occlusion/total);
+      color.setXYZ(i,light,light,light);
+    }
+    mesh.geometry.setAttribute('color',color);
+  }
+}
+for (const model of scene.children) shadeUpholstery(model);
+
 const data = await new GLTFExporter().parseAsync(scene,{binary:true});
 await writeFile(new URL('../src/assets/furniture.glb',import.meta.url),new Uint8Array(data));

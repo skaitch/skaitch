@@ -16,7 +16,10 @@ export function loadFurnitureLibrary() {
 }
 
 // Tileable diffuse grain and woven cloth, generated locally without external assets.
+const patterns = new Map<boolean, THREE.DataTexture>();
 function surface(wood: boolean) {
+  const pattern = patterns.get(wood);
+  if (pattern) return pattern.clone();
   const size = 128;
   const pixels = new Uint8Array(size * size * 4);
   let seed = 41;
@@ -24,7 +27,7 @@ function surface(wood: boolean) {
     seed = seed * 16807 % 2147483647;
     const grain = Math.sin(y * Math.PI / 4 + 1.8 * Math.sin(x * Math.PI / 64 + y * Math.PI / 32));
     const weave = ((x >> 1) + (y >> 1)) % 2;
-    const tone = 222 + seed % 16 + (wood ? 15 * grain : 14 * weave);
+    const tone = wood ? 225 + seed % 12 + 15 * grain : 185 + seed % 45 + 23 * weave;
     pixels.set([tone,tone,tone,255], (y * size + x) * 4);
   }
   const texture = new THREE.DataTexture(pixels, size, size);
@@ -34,7 +37,8 @@ function surface(wood: boolean) {
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
   texture.needsUpdate = true;
-  return texture;
+  patterns.set(wood, texture);
+  return texture.clone();
 }
 
 const worktops: Record<string,number> = {
@@ -66,15 +70,20 @@ export function detailedFurniture(item: IfcFurnitureEntity, source: THREE.Object
     mesh.geometry = geometries.get(mesh.geometry)!;
     const name = mesh.material.name;
     if (!materials.has(name)) {
-      const mat: THREE.MeshStandardMaterial = mesh.material.clone();
+      const fabric = ['linen','throw','pillow'].includes(name);
+      const mat: THREE.MeshStandardMaterial = fabric ? new THREE.MeshPhysicalMaterial({
+        name, color:mesh.material.color, vertexColors:mesh.material.vertexColors,
+        roughness:.9, sheen:.48, sheenColor:mesh.material.color, sheenRoughness:.78,
+      }) : mesh.material.clone();
       const oak = name === 'oak' || name === 'walnut' || (name === 'stone' && worktopFinish === 'bois-chene');
-      if (oak || ['linen','throw','pillow'].includes(name)) {
+      if (oak || fabric) {
         mat.map = mat.bumpMap = surface(oak);
-        mat.bumpScale = 0.001;
+        mat.bumpScale = oak ? 0.002 : 0.005;
       }
       if (name === 'stone' && worktopFinish && worktops[worktopFinish]) mat.color.setHex(worktops[worktopFinish]);
       const primary = item.model.startsWith('meuble-table-') ? 'oak' : name === 'lacquer' ? 'lacquer' : 'linen';
       if (name === primary && furnitureColor) mat.color.set(furnitureColor);
+      if (mat instanceof THREE.MeshPhysicalMaterial) mat.sheenColor.copy(mat.color);
       if (selected) mat.emissive.setHex(0x24316c);
       materials.set(name,mat);
     }

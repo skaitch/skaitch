@@ -1,3 +1,4 @@
+import { finishWalls, floorOcclusion, oakFloor } from './interiorSurfaces';
 import type { SunPosition } from '@skaitch/core/lib/solar';
 import * as THREE from 'three';
 import type { ItemsMap } from '@skaitch/core/types/ifc';
@@ -8,28 +9,10 @@ export function dressInterior(scene: THREE.Scene, items: ItemsMap, walking: bool
   const hidden: THREE.Object3D[] = [];
   const floors: [THREE.Mesh, THREE.Material | THREE.Material[], boolean][] = [];
   const ceilings = new THREE.Group();
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#967253';
-  ctx.fillRect(0, 0, 512, 512);
-  // Keep the grain stable when selection changes rebuild the room meshes.
-  let seed = 113;
-  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  for (let row = 0; row < 12; row++) {
-    for (let x = -(row * 83 % 256); x < 512; x += 256) {
-      ctx.fillStyle = ['#dabe9b', '#cda981', '#d2b18c', '#dfc19e'][(row + Math.ceil(x / 256)) % 4];
-      ctx.fillRect(x, row * 512 / 12, 255, 42);
-      ctx.fillStyle = 'rgba(86,47,19,.07)';
-      for (let i = 0; i < 36; i++) ctx.fillRect(x + random() * 110, row * 512 / 12 + random() * 41, random() * 145, 1);
-    }
-  }
-  const map = new THREE.CanvasTexture(canvas);
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  map.repeat.set(0.4, 0.4);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 4;
-  const wood = new THREE.MeshStandardMaterial({ map, bumpMap: realistic ? map : null, bumpScale: 0.003, roughness: realistic ? 0.55 : 0.8, side: THREE.DoubleSide });
+  const map = oakFloor();
+  const restoreWalls = realistic ? finishWalls(scene,items,selection) : undefined;
+  const finishes = new Map<string, THREE.Mesh[]>();
+  const materials: THREE.MeshStandardMaterial[] = [];
   const plaster = new THREE.MeshStandardMaterial({ color: 0xfffaf2, side: THREE.DoubleSide });
   // During a solar study, keep the ceiling in the shadow pass even in cutaway view.
   if (simulate && !walking) {
@@ -47,7 +30,9 @@ export function dressInterior(scene: THREE.Scene, items: ItemsMap, walking: bool
     if (!walking && !simulate && selection.includes(item.id)) return;
     floors.push([obj, obj.material, obj.receiveShadow]);
     obj.receiveShadow = realistic;
-    obj.material = wood;
+    const storey = item.parentId ?? '';
+    if (!finishes.has(storey)) finishes.set(storey,[]);
+    finishes.get(storey)!.push(obj);
     if (!walking && !simulate) return;
     const ceiling = new THREE.Mesh(obj.geometry, plaster);
     ceiling.applyMatrix4(obj.matrixWorld);
@@ -56,17 +41,30 @@ export function dressInterior(scene: THREE.Scene, items: ItemsMap, walking: bool
     if (!walking) ceiling.raycast = () => {};
     ceilings.add(ceiling);
   });
+  for (const rooms of finishes.values()) {
+    const wood = new THREE.MeshStandardMaterial({
+      map, bumpMap: realistic ? map : null, bumpScale:.002,
+      roughness: realistic ? .47 : .8, side: THREE.DoubleSide,
+      aoMap: realistic ? floorOcclusion(rooms,scene,items) : null,
+    });
+    materials.push(wood);
+    for (const room of rooms) room.material = wood;
+  }
   hidden.forEach(obj => obj.visible = false);
   scene.add(ceilings);
   return () => {
     if (!realistic) scene.background = background;
+    restoreWalls?.();
     hidden.forEach(obj => obj.visible = true);
     floors.forEach(([mesh, material, receive]) => {
       mesh.material = material;
       mesh.receiveShadow = receive;
     });
     scene.remove(ceilings);
-    wood.dispose();
+    for (const mat of materials) {
+      mat.aoMap?.dispose();
+      mat.dispose();
+    }
     plaster.dispose();
     map.dispose();
   };

@@ -6,7 +6,7 @@ import { walkObstacles } from '../../../../../packages/ui/src/components/canvas/
 const door = { id:'d', type:'Door', OperationType:'SINGLE_SWING_RIGHT',
   geom:{wallId:'w', t:.5, width:1, height:2, side:1} } as IfcDoorEntity;
 const windowItem = { id:'win', type:'Window', OperationType:'DOUBLE_PANEL_VERTICAL',
-  geom:{wallId:'w', t:.5, width:1.2, height:1.2, side:1} } as IfcWindowEntity;
+  geom:{wallId:'w', t:.5, width:1.2, height:1.2, sillHeight:.9, side:1} } as IfcWindowEntity;
 
 describe('interactive openings', () => {
   it('updates passage during motion without rebuilding the walk camera', () => {
@@ -98,7 +98,7 @@ describe('door handles', () => {
       const rig = interactiveOpening(item,.2,openingState(item))!;
       const panels = rig.group.children.filter(o=>o.name==='opening-panel');
       expect(panels).toHaveLength(operation.startsWith('DOUBLE')?2:1);
-      const width = (item.geom.width-.1)/panels.length;
+      const width = (item.geom.width-2*.03)/panels.length;
       for (const open of [false,true]) {
         rig.state.open = open;
         advanceOpening(rig,1);
@@ -128,4 +128,19 @@ it('attaches sliding door pulls to their moving frames',()=>{
     expect(Math.abs(pull.position.z)-.016).toBeCloseTo(panel.userData.depth/2);
     expect(Math.abs(pull.position.x)).toBeLessThan(panel.userData.width/2);
   }
+});
+
+it('keeps slim frames on thick walls and removes projecting sills at floor level', () => {
+  const size = (obj: import('three').Object3D) => (obj as import('three').Mesh<import('three').BoxGeometry>).geometry.parameters;
+  const rig = interactiveOpening(windowItem,.35,openingState(windowItem))!;
+  const jamb = size(rig.group.getObjectByName('window-left-jamb')!);
+  expect(jamb.width).toBeCloseTo(.028);
+  expect(jamb.depth).toBeCloseTo(.068);
+  expect(size(rig.group.getObjectByName('exterior-sill')!).height).toBeCloseTo(.025);
+  const bay = {...windowItem,OperationType:'SLIDINGHORIZONTAL',geom:{...windowItem.geom,height:2.1,sillHeight:0}};
+  const slider = interactiveOpening(bay,.35,openingState(bay))!;
+  expect(slider.group.getObjectByName('exterior-sill')).toBeUndefined();
+  expect(size(slider.group.getObjectByName('window-head')!).depth).toBeCloseTo(.098);
+  const entry = interactiveOpening(door,.35,openingState(door))!;
+  expect(size(entry.group.children[0]).depth).toBeCloseTo(.09);
 });

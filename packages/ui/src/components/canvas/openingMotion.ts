@@ -54,21 +54,6 @@ export function interactiveOpening(item: Opening, thickness: number, state: Open
   const sliding = !!group.userData.sliding;
   const angles = panels.map(panel => Math.sign(panel.rotation.y)*Math.PI/2);
   const starts = panels.map(panel => panel.position.x);
-  // Hardware belongs to the moving frame. Its original coordinates are in the wall frame.
-  for (const part of [...group.children]) {
-    if (!part.name.includes('handle') && part.name !== 'tilt-vent-line') continue;
-    const panel = panels[part.name.includes('right') ? 1 : 0];
-    if (!panel) continue;
-    part.position.sub(panel.position);
-    if (item.type === 'Door' && sliding && part instanceof THREE.Mesh) {
-      // Seat the pull on the meeting stile, flush with the moving panel.
-      const sign = panel === panels[0] ? 1 : -1;
-      const rail = panel.userData.rail;
-      part.position.x = sign * (panel.userData.width - rail) / 2;
-      part.position.z = side * (panel.userData.depth + part.geometry.parameters.depth) / 2;
-    }
-    panel.add(part);
-  }
   group.traverse(o => {
     o.userData.openingId = item.id;
     if (o instanceof THREE.Mesh && !o.material.transparent) o.castShadow = o.receiveShadow = true;
@@ -79,7 +64,7 @@ export function interactiveOpening(item: Opening, thickness: number, state: Open
       if (sliding) {
         const door = item.type === 'Door';
         // Slide a door clear of the passage, or stack the two sashes on separate tracks.
-        panel.position.z = door ? -side*(thickness/2+.1) : (index ? 1 : -1)*(thickness+.03)*.24;
+        if (door) panel.position.z = -side*(thickness/2+.05) + (index ? .022 : -.022);
         panel.position.x = starts[index] + f*(door ? width : index ? 0 : starts[1]-starts[0]);
       } else {
         panel.rotation.y = angles[index]*f;
@@ -87,7 +72,7 @@ export function interactiveOpening(item: Opening, thickness: number, state: Open
     });
     if (lifting) {
       lifting.scale.y = Math.max(.001,1-f);
-      lifting.position.y = f*(height-.05)/2;
+      lifting.position.y = f*(height-group.userData.frameThick)/2;
       lifting.visible = f < 1;
     }
     if (blind) {

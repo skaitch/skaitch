@@ -31,3 +31,20 @@ describe('realistic catalogue furniture', () => {
     });
   }
 });
+
+it('retains the baked upholstery shading and honours a custom fabric colour', () => {
+  const model = 'meuble-canape';
+  const item = {id:'sofa',model,geom:{w:2,h:.8,d:.9,furnitureColor:'#804020'}} as unknown as IfcFurnitureEntity;
+  const sofa = detailedFurniture(item,scene.getObjectByName(model)!,false);
+  const cloth = sofa.children[0].children.filter((o): o is THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhysicalMaterial> =>
+    o instanceof THREE.Mesh && o.material.name==='linen');
+  expect(cloth.length).toBeGreaterThan(0);
+  for (const mesh of cloth) {
+    expect(mesh.material).toBeInstanceOf(THREE.MeshPhysicalMaterial);
+    expect(mesh.material.vertexColors).toBe(true);
+    expect(mesh.material.sheenColor.getHex()).toBe(0x804020);
+    const colors = mesh.geometry.getAttribute('color');
+    expect(colors.count).toBe(mesh.geometry.getAttribute('position').count);
+    expect(colors.normalized).toBe(true);
+  }
+});
