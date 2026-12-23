@@ -1,3 +1,4 @@
+import { wallPhotos } from '../survey/aiRead.js';
 import { computeGenericIfc } from './genericIfc.js';
 import type { ItemsMap, IfcWallEntity, IfcDoorEntity, IfcWindowEntity, IfcSpaceEntity, IfcSlabEntity, IfcAnnotationEntity } from '../types/ifc.js';
 import type { ElementDef } from '../data/elementCatalogue.js';
@@ -15,6 +16,8 @@ import type { McpModelChange, McpModelResponse } from '../types/bim.js';
 import { PAPER_FORMATS, addSheetViewport, createSheet, isSheet, listSheets, sheetPaperSize, validateSheet, type Orientation, type PaperFormat, type SheetScale } from '../drawing/sheet.js';
 import { sheetLayout, sheetLayoutIssues } from '../drawing/sheetSvg.js';
 import { parsePixelSpace, planCalibrationFor, type PlanCalibration } from '../lib/planImage.js';
+import { acceptFinish, removeFinish, proposeFinishes } from '../survey/finishes.js';
+import { acceptFurniture, furnitureDoubts, refuseFurniture, proposeFurniture } from '../survey/roomFurniture.js';
 import { storeyAlignmentOffset, translateStorey } from '../lib/translateStorey.js';
 type IfcEntity = ItemsMap[string];
 
@@ -671,6 +674,66 @@ export function computeMcpModel(name: string, args: Record<string, unknown>, ite
         };
         addItem(dimension);
         return { success: true, id: dId, global_id: dimension.GlobalId, ifc_type: 'IfcAnnotation' };
+      }
+
+      case 'resolve_room_proposals':
+      case 'propose_surface_finishes':
+      case 'propose_room_furniture': {
+        try {
+          const storeyId = String(args.storey_id);
+          const storey = items[storeyId];
+          if (storey?.type !== 'Storey' || !storey.survey) throw new Error('Surveyed storey required.');
+          const survey = storey.survey;
+          const room = survey.level.rooms.find(r => r.id === args.room_id);
+          if (!room) throw new Error('Use a room id from get_survey.');
+          const resolve = name === 'resolve_room_proposals';
+          const accept = resolve ? args.action === 'accept' : args.apply === true;
+          const stage = !resolve && !accept;
+          const targets = new Set(Array.isArray(args.targets) ? args.targets : []);
+          if (resolve && (!targets.size || (!accept && args.action !== 'refuse') || !['furniture', 'finishes'].includes(String(args.kind)))) {
+            throw new Error('Specify accept or refuse, kind and explicit targets from get_survey.');
+          }
+          const matches = (p: { surveyId: string; roomId: string }) => p.surveyId === survey.surveyId && p.roomId === room.id;
+          if (resolve ? args.kind === 'finishes' : name === 'propose_surface_finishes') {
+            const finishes = storey.finishes ?? [];
+            const batch = resolve
+              ? { finishes, proposed: finishes.filter(f => f.proposed && matches(f) && targets.has(f.surface)) }
+              : proposeFinishes(items, args);
+            if (resolve && batch.proposed.length !== targets.size) throw new Error('Unknown pending surface. Refresh get_survey.');
+            let next = batch.finishes;
+            if (!stage) for (const f of batch.proposed) next = accept ? acceptFinish(next, f) : removeFinish(next, f);
+            updateItem(storeyId, { finishes: next });
+            return { success: true, [stage ? 'proposed' : accept ? 'applied' : 'refused']: batch.proposed.map(f => f.surface) };
+          }
+          const proposals = storey.furnitureProposals ?? [];
+          const batch = resolve
+            ? { proposals, proposed: proposals.filter(p => matches(p) && targets.has(p.id)) }
+            : proposeFurniture(items, args, catalogue);
+          if (resolve && batch.proposed.length !== targets.size) throw new Error('Unknown pending furniture. Refresh get_survey.');
+          if (stage) {
+            updateItem(storeyId, { furnitureProposals: batch.proposals });
+          }
+          const pending = { ...items, [storeyId]: { ...storey, furnitureProposals: batch.proposals } };
+          const ids = batch.proposed.map(p => p.id);
+          const next = accept || stage ? acceptFurniture(pending, storeyId, ids, catalogue, lang) : refuseFurniture(pending, storeyId, ids);
+          const created = Object.values(next).filter(i => !items[i.id]);
+          const placed = Object.values(next).filter(i => i.type === 'Furniture' && items[i.id] !== i).map(i => i.id);
+          const doubts = resolve ? [] : furnitureDoubts(next, storeyId, room.id, placed, catalogue), 
+            // Corrections too must be compared with the picture: the last one is easily believed right.
+            views = resolve || !(args.furniture as any[] | undefined)?.length ? [] : [...new Set((args.furniture as any[]).filter(f => f?.surface && !f.photos).map(f => f.surface === 'floor' ? `floor, height_m ${f.height_m ?? 0.9}` : `${f.surface}, depth_m ${f.depth_m ?? 0.6}`))],
+            filmed = !!room.capture?.sessions.length, sides = new Set((resolve ? [] : (args.furniture as any[] | undefined) ?? []).map(f => f?.surface)),
+            photos = wallPhotos(survey, room).filter(p => sides.has(p.wall_id)),
+            check = { ...(doubts.length ? { to_check: doubts } : {}), ...(views.length && filmed ? { compare_again_on: views } : {}), ...(photos.length ? { compare_with_photos: photos } : {}),
+              ...(views.length && !filmed ? { note: 'This room was not filmed: there is no view to scale. Settle to_check with the wall photos.' } : {}) };
+          if (stage) return { success: true, proposed: batch.proposed.map(p => p.name), ids: batch.proposed.map(p => p.id), ...check };
+          const corrected = Object.values(next).filter(i => i.type === 'Furniture' && items[i.id] && items[i.id] !== i);
+          const level = next[storeyId];
+          if (level.type !== 'Storey') throw new Error('Invalid storey.');
+          created.forEach(addItem);
+          corrected.forEach(i => updateItem(i.id, i as any));
+          updateItem(storeyId, { furnitureProposals: level.furnitureProposals });
+          return { success: true, ...(accept ? { created: created.map(i => i.id), ...(corrected.length ? { corrected: corrected.map(i => i.id) } : {}), ...check } : { refused: ids }) };
+        } catch (error) { return { error: (error as Error).message }; }
       }
 
       case 'create_marker': {

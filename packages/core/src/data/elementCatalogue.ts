@@ -7,6 +7,8 @@ export interface ElementDefaults {
   width: number;
   height: number;
   depth?: number;
+  /** Lower face of a furniture item above the storey floor, in metres. */
+  elevation?: number;
   // Door-specific
   swing?: 'left' | 'right';
   OperationType?: string;
@@ -260,7 +262,7 @@ export const BUILTIN_CATALOGUE: ElementDef[] = [
     category: 'Cuisine',
     labelFr: 'Hotte aspirante',
     labelEn: 'Range hood',
-    defaults: { width: 0.60, height: 0.50, depth: 0.35 },
+    defaults: { width: 0.60, height: 0.50, depth: 0.35, elevation: 1.60 },
     source: 'builtin',
     iconKey: 'cuisine-hotte',
   },
@@ -296,9 +298,41 @@ export const BUILTIN_CATALOGUE: ElementDef[] = [
     category: 'Cuisine',
     labelFr: 'Plan de travail',
     labelEn: 'Worktop',
-    defaults: { width: 1.20, height: 0.05, depth: 0.60 },
+    defaults: { width: 1.20, height: 0.05, depth: 0.60, elevation: 0.85 },
     source: 'builtin',
     iconKey: 'cuisine-plan-travail',
+  },
+  {
+    id: 'cuisine-hotte-murale',
+    type: 'Furniture', category: 'Équipements', source: 'builtin',
+    labelFr: 'Hotte murale 90 cm', labelEn: 'Wall-mounted range hood 90 cm',
+    defaults: { width: 0.90, depth: 0.50, height: 0.75, elevation: 1.60 },
+    frontAngle: -Math.PI / 2, frontDescription: 'Controls face the user, with the duct against the wall.',
+    iconKey: 'cuisine-hotte-murale',
+  },
+  {
+    id: 'cuisine-hotte-ilot',
+    type: 'Furniture', category: 'Équipements', source: 'builtin',
+    labelFr: 'Hotte îlot 90 cm', labelEn: 'Island range hood 90 cm',
+    defaults: { width: 0.90, depth: 0.60, height: 0.90, elevation: 1.60 },
+    frontAngle: -Math.PI / 2, frontDescription: 'Centre over the island hob, controls facing the cook.',
+    iconKey: 'cuisine-hotte-ilot',
+  },
+  {
+    id: 'cuisine-plan-travail-lineaire',
+    type: 'Furniture', category: 'Équipements', source: 'builtin',
+    labelFr: 'Plan de travail linéaire 240 cm', labelEn: 'Straight worktop 240 cm',
+    defaults: { width: 2.40, depth: 0.63, height: 0.04, elevation: 0.85 },
+    frontAngle: -Math.PI / 2, frontDescription: 'Working edge faces the user, back against the wall.',
+    iconKey: 'cuisine-plan-travail-lineaire',
+  },
+  {
+    id: 'cuisine-plan-travail-ilot',
+    type: 'Furniture', category: 'Équipements', source: 'builtin',
+    labelFr: 'Plan de travail îlot 180 cm', labelEn: 'Island worktop 180 cm',
+    defaults: { width: 1.80, depth: 0.90, height: 0.04, elevation: 0.85 },
+    frontAngle: -Math.PI / 2, frontDescription: 'Centre on the island, long working edge facing the user.',
+    iconKey: 'cuisine-plan-travail-ilot',
   },
   {
     id: 'cuisine-meuble-haut-angle',
@@ -311,6 +345,38 @@ export const BUILTIN_CATALOGUE: ElementDef[] = [
     defaults: { width: 0.60, height: 0.70, depth: 0.35 },
     source: 'builtin',
     iconKey: 'cuisine-meuble-haut',
+  },
+  {
+    id: 'cuisine-meuble-tiroirs',
+    type: 'Furniture', category: 'Cuisine', source: 'builtin',
+    labelFr: 'Meuble bas à tiroirs', labelEn: 'Drawer base unit',
+    defaults: { width: 0.9, depth: 0.6, height: 0.85 },
+    frontAngle: -Math.PI / 2, frontDescription: 'Drawer fronts face the user; back against the wall. Wide pan drawers are one unit.',
+    iconKey: 'cuisine-meuble-tiroirs',
+  },
+  {
+    id: 'cuisine-meuble-ouvert',
+    type: 'Furniture', category: 'Cuisine', source: 'builtin',
+    labelFr: 'Meuble bas ouvert', labelEn: 'Open base unit',
+    defaults: { width: 0.3, depth: 0.6, height: 0.85 },
+    frontAngle: -Math.PI / 2, frontDescription: 'Open shelves without a door face the user; back against the wall.',
+    iconKey: 'cuisine-meuble-ouvert',
+  },
+  {
+    id: 'cuisine-colonne-rangement',
+    type: 'Furniture', category: 'Cuisine', source: 'builtin',
+    labelFr: 'Colonne de rangement', labelEn: 'Tall storage unit',
+    defaults: { width: 0.4, depth: 0.6, height: 2.1 },
+    frontAngle: -Math.PI / 2, frontDescription: 'Plain tall doors, no appliance, face the user; back against the wall.',
+    iconKey: 'cuisine-colonne-rangement',
+  },
+  {
+    id: 'cuisine-refri-encastre',
+    type: 'Furniture', category: 'Cuisine', source: 'builtin',
+    labelFr: 'Réfrigérateur encastré', labelEn: 'Built-in fridge',
+    defaults: { width: 0.6, depth: 0.6, height: 2.1 },
+    frontAngle: -Math.PI / 2, frontDescription: 'Tall unit whose two plain doors, one above the other, hide a fridge; they face the user.',
+    iconKey: 'cuisine-refri-encastre',
   },
   // Salle de bain
   {
@@ -555,7 +621,55 @@ export const BUILTIN_CATALOGUE: ElementDef[] = [
     source: 'builtin',
     iconKey: 'deco-lampadaire',
   },
+  {
+    id: 'deco-suspension',
+    type: 'Furniture', category: 'Décoration & luminaires', source: 'builtin',
+    labelFr: 'Suspension luminaire', labelEn: 'Pendant lamp',
+    defaults: { width: 0.45, depth: 0.45, height: 0.70, elevation: 1.75 },
+    frontAngle: 0, frontDescription: 'No front. Its height goes from the bottom of the shade to the ceiling, cord included.',
+    iconKey: 'deco-suspension',
+  },
   // Électroménager et multimedia
+  {
+    id: 'electro-cafetiere',
+    type: 'Furniture', category: 'Électroménager et multimedia', source: 'builtin',
+    labelFr: 'Cafetière', labelEn: 'Coffee machine',
+    defaults: { width: 0.25, depth: 0.35, height: 0.35, elevation: 0.9 },
+    frontAngle: -Math.PI / 2, frontDescription: 'Controls face the user; stands on a worktop.',
+    iconKey: 'electro-cafetiere',
+  },
+  {
+    id: 'electro-bouilloire',
+    type: 'Furniture', category: 'Électroménager et multimedia', source: 'builtin',
+    labelFr: 'Bouilloire', labelEn: 'Kettle',
+    defaults: { width: 0.2, depth: 0.16, height: 0.25, elevation: 0.9 },
+    frontAngle: -Math.PI / 2, frontDescription: 'Handle on one side; stands on a worktop.',
+    iconKey: 'electro-bouilloire',
+  },
+  {
+    id: 'electro-grille-pain',
+    type: 'Furniture', category: 'Électroménager et multimedia', source: 'builtin',
+    labelFr: 'Grille-pain', labelEn: 'Toaster',
+    defaults: { width: 0.32, depth: 0.18, height: 0.2, elevation: 0.9 },
+    frontAngle: -Math.PI / 2, frontDescription: 'Long side faces the user; stands on a worktop.',
+    iconKey: 'electro-grille-pain',
+  },
+  {
+    id: 'electro-robot',
+    type: 'Furniture', category: 'Électroménager et multimedia', source: 'builtin',
+    labelFr: 'Robot de cuisine', labelEn: 'Food processor',
+    defaults: { width: 0.3, depth: 0.3, height: 0.35, elevation: 0.9 },
+    frontAngle: -Math.PI / 2, frontDescription: 'Controls face the user; stands on a worktop.',
+    iconKey: 'electro-robot',
+  },
+  {
+    id: 'electro-micro-ondes-pose',
+    type: 'Furniture', category: 'Électroménager et multimedia', source: 'builtin',
+    labelFr: 'Micro-ondes à poser', labelEn: 'Countertop microwave',
+    defaults: { width: 0.5, depth: 0.38, height: 0.3, elevation: 0.9 },
+    frontAngle: -Math.PI / 2, frontDescription: 'Door faces the user; stands on a worktop.',
+    iconKey: 'electro-micro-ondes-pose',
+  },
   {
     id: 'electro-refri',
     frontAngle: -Math.PI / 2,
@@ -874,6 +988,7 @@ export function parseCustomLibrary(json: string): ElementDef[] {
         typeof e.category === 'string' &&
         e.defaults &&
         typeof e.defaults.width === 'number' &&
+        (e.defaults.elevation === undefined || (Number.isFinite(e.defaults.elevation) && e.defaults.elevation >= 0)) &&
         (e.frontAngle === undefined || (typeof e.frontAngle === 'number' && Number.isFinite(e.frontAngle))) &&
         (e.frontDescription === undefined || typeof e.frontDescription === 'string')
     );

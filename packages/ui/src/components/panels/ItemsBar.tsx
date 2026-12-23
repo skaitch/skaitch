@@ -16,14 +16,14 @@ interface Props {
   setTweak: <K extends keyof TweakValues>(key: K, value: TweakValues[K]) => void;
 }
 
-export const TOOLBAR_TYPES = ['Stair', 'Slab', 'Roof', 'Ceiling', 'Wall', 'Dimension', 'Marker', 'Room', 'Door', 'Window', 'Technical', 'Furniture', 'GenericElement', 'Column', 'Chimney'] as const;
+export const TOOLBAR_TYPES = ['Stair', 'Slab', 'Roof', 'Ceiling', 'Wall', 'Dimension', 'Marker', 'Room', 'Door', 'Window', 'Technical', 'Furniture', 'GenericElement', 'Column', 'Chimney', 'VirtualElement'] as const;
 export type ToolbarType = typeof TOOLBAR_TYPES[number];
 
 /** Families shown in the bar; each type belongs to exactly one. */
 export const TYPE_FAMILIES: { id: string; label: string; types: ToolbarType[] }[] = [
   { id: 'structure', label: 'Structure', types: ['Wall', 'Column', 'Chimney', 'Slab', 'Roof', 'Ceiling', 'Stair'] },
   { id: 'openings', label: 'Openings', types: ['Door', 'Window'] },
-  { id: 'fitout', label: 'Fit-out', types: ['Room', 'Furniture', 'Technical', 'GenericElement'] },
+  { id: 'fitout', label: 'Fit-out', types: ['Room', 'VirtualElement', 'Furniture', 'Technical', 'GenericElement'] },
   { id: 'annotations', label: 'Annotations', types: ['Dimension', 'Marker'] },
 ];
 
@@ -40,6 +40,7 @@ export function toolbarTypeForItem(it: any): ToolbarType | null {
 function toolbarLabel(typ: ToolbarType, lang: string, t: (k: string) => string): string {
   if (typ === 'Ceiling') return makeT(lang)("Ceilings");
   if (typ === 'GenericElement') return makeT(lang)("Generic IFC");
+  if (typ === 'VirtualElement') return makeT(lang)("Open sides");
   if (typ === 'Dimension') return makeT(lang)("Dimensions");
   if (typ === 'Marker') return makeT(lang)("Markers");
   return t(typ.toLowerCase()) || typ;

@@ -706,6 +706,8 @@
   "Stove height": "Altura da salamandra",
   "Flue pipe diameter": "Diâmetro do tubo",
   "Columns": "Pilares",
+  "Open sides": "Lados abertos",
+  "Open side of a room: there is no wall here, and nothing to show in 3D.": "Lado aberto de uma divisão: aqui não há parede nem nada para mostrar em 3D.",
   "Chimneys and stoves": "Chaminés e salamandras",
   "Fire": "Incêndio",
   "Fire safety": "Segurança contra incêndios",
@@ -748,5 +750,10 @@
   "Reads images": "Lê imagens",
   "Edits the project": "Edita o projeto",
   "BIM assistant": "Assistente BIM",
-  "The model stopped without answering or acting. Try again, or choose another model in the AI settings.": "O modelo parou sem responder nem agir. Tente novamente ou escolha outro modelo nas definições de IA."
+  "The model stopped without answering or acting. Try again, or choose another model in the AI settings.": "O modelo parou sem responder nem agir. Tente novamente ou escolha outro modelo nas definições de IA.",
+  "Open side": "Lado aberto",
+  "Open side (O)": "Lado aberto (O)",
+  "Drag along the side of a room that has no wall.": "Arraste ao longo do lado de uma divisão sem parede.",
+  "No room has a side here. Draw along the outline of a room.": "Nenhuma divisão tem um lado aqui. Desenhe ao longo do contorno de uma divisão.",
+  "There is already a wall or an open side here.": "Já existe aqui uma parede ou um lado aberto."
 }

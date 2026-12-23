@@ -23,3 +23,16 @@ describe('furniture 3D models', () => {
     expect(cylinders(buildFurnitureModel(furniture('meuble-canape', 2, 0.9, 0.8)))).toBe(0);
   });
 });
+
+it.each(['cuisine-hotte-murale', 'cuisine-hotte-ilot', 'cuisine-plan-travail-lineaire', 'cuisine-plan-travail-ilot'])(
+  'keeps the custom dimensions of %s in 3D', model => {
+    const group = buildFurnitureModel(furniture(model, 1.15, 0.53, 0.38));
+    const box = new THREE.Box3().setFromObject(group);
+    const size = box.getSize(new THREE.Vector3());
+    expect(box.min.y).toBeCloseTo(0);
+    expect(size.x).toBeCloseTo(1.15);
+    expect(size.z).toBeCloseTo(0.53);
+    expect(size.y).toBeCloseTo(0.38);
+    expect(group.children).toHaveLength(model.startsWith('cuisine-hotte') ? 3 : 1);
+  },
+);

@@ -15,62 +15,14 @@ import type {
 } from '../types/ifc.js';
 import { guid } from '../data/starter.js';
 import { annotationAnchor, annotationKind, annotationObjectType, annotationPayload, isAnnotation } from './annotationIfc.js';
+import { boundarySurface, isVirtualElement, OPEN_SIDE_OBJECT_TYPE, virtualBoundary, virtualElementShape, ELEMENT_BOUNDARY_ORIGIN, elementBoundary } from './virtualElementIfc.js';
+import { indexStep, lineOfItem, splitArgs, stepRefs, unquoteStep } from '../lib/stepText.js';
+import { orphanLines, rewriteLines } from './orphanLines.js';
+import { withoutSupersededLines } from './supersededLines.js';
+import { elementBoundaries, type ElementBoundary } from '../lib/roomEdges.js';
 import { findWallJunctions } from '../lib/wallContinuity.js';
 import { buildRoof, roofFaces, roofPredefinedType } from '../lib/roofGeometry.js';
-
-// IFC entity types whose lifecycle is fully managed by this sync engine.
-// Any entity of these types present in the original IFC but absent from ItemsMap
-// is considered deleted → its Representation is nulled (invisible in ThatOpen).
-const MANAGED_IFC_TYPES = new Set([
-  'IFCWALL', 'IFCWALLSTANDARDCASE', 'IFCCURTAINWALL',
-  'IFCDOOR',
-  'IFCWINDOW',
-  'IFCOPENINGELEMENT',
-  'IFCSPACE',
-  'IFCSLAB',
-  'IFCFURNISHINGELEMENT', 'IFCFURNITURE', 'IFCSYSTEMFURNITUREELEMENT',
-  // Generic structural / architectural elements tracked by importIFC
-  'IFCCOLUMN', 'IFCCOLUMNSTANDARDCASE',
-  'IFCBEAM',   'IFCBEAMSTANDARDCASE',
-  'IFCSTAIR',  'IFCSTAIRFLIGHT',
-  'IFCRAILING',
-  'IFCROOF',
-  'IFCCOVERING',
-  'IFCPLATE',  'IFCPLATESTANDARDCASE',
-  'IFCMEMBER', 'IFCMEMBERSTANDARDCASE',
-  'IFCBUILDINGELEMENTPROXY',
-  'IFCFLOWTERMINAL', 'IFCFLOWSEGMENT',
-  'IFCDISCRETEACCESSORY',
-  'IFCELECTRICALELEMENT',
-  'IFCCHIMNEY',
-  'IFCPILE', 'IFCFOOTING',
-  'IFCRAMP',   'IFCRAMPFLIGHT',
-]);
-
-// Split a STEP argument string into top-level tokens,
-// respecting nested parentheses and quoted strings.
-function splitArgs(str: string): string[] {
-  const result: string[] = [];
-  let depth = 0, inStr = false, start = 0;
-  for (let i = 0; i < str.length; i++) {
-    const c = str[i];
-    if (inStr) {
-      if (c === "'" && str[i + 1] !== "'") inStr = false;
-      else if (c === "'") i++;
-    } else if (c === "'") {
-      inStr = true;
-    } else if (c === '(' || c === '[') {
-      depth++;
-    } else if (c === ')' || c === ']') {
-      depth--;
-    } else if (c === ',' && depth === 0) {
-      result.push(str.slice(start, i).trim());
-      start = i + 1;
-    }
-  }
-  result.push(str.slice(start).trim());
-  return result;
-}
+import { MANAGED_IFC_TYPES, SPATIAL_IFC_TYPES } from '../lib/ifcDrift.js';
 
 // Rebuild the original IFC buffer from the current ItemsMap state.
 //
@@ -81,15 +33,10 @@ function splitArgs(str: string): string[] {
 export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, centerOffset?: [number, number]): Promise<string> {
   validateStairOpenings(items);
   const decoder = new TextDecoder('utf-8');
-  let stepText = decoder.decode(originalBuffer);
+  let stepText = withoutSupersededLines(decoder.decode(originalBuffer), items);
 
   // ── Index all STEP entities ──────────────────────────────────────────────────
-  interface Entity { type: string; args: string; start: number; end: number }
-  const lineIndex = new Map<string, Entity>();
-  const re = /#(\d+)\s*=\s*([A-Z0-9_]+)\((.*)\)\s*;/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(stepText)) !== null)
-    lineIndex.set(m[1], { type: m[2], args: m[3], start: m.index, end: m.index + m[0].length });
+  const lineIndex = indexStep(stepText);
 
   let maxId = 0;
   for (const id of lineIndex.keys()) {
@@ -682,10 +629,7 @@ export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, cen
   }
 
   // Returns the IFC expressID string if the item originates from the original IFC
-  const existingExpId = (item: { id: string }): string | null => {
-    const expId = item.id.split('_').pop();
-    return (expId && /^\d+$/.test(expId) && lineIndex.has(expId)) ? expId : null;
-  };
+  const existingExpId = (item: { id: string }): string | null => lineOfItem(item.id, lineIndex);
 
   // Restore the centering offset applied by importIFC so exported positions
   // match the original IFC geographic coordinate system.
@@ -809,7 +753,7 @@ export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, cen
     const a = splitArgs(ent.args);
     if (a.length < 6) continue;
     const parentId = a[4].replace(/^#/, '').trim();
-    if (!activeExpIds.has(parentId)) continue;
+    if (!activeExpIds.has(parentId) || SPATIAL_IFC_TYPES.has(lineIndex.get(parentId)?.type ?? '')) continue;
     // RelatedObjects is a parenthesised list: (#id1,#id2,...)
     const listStr = a[5].replace(/[()]/g, '');
     for (const ref of listStr.split(',')) {
@@ -1245,6 +1189,7 @@ export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, cen
         } else {
           const id = emit(`IFCSPACE(${S(r.GlobalId)},$,${S(r.name)},$,$,${REF(placement)},${REF(shape)},$,.ELEMENT.,.INTERNAL.,$)`);
           quantities(item, id);
+          newExpIds.set(item.id, String(id));
           getBucket(storeyId).spaces.push(id);
         }
         break;
@@ -1301,6 +1246,7 @@ export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, cen
           for(const part of parts) {
             const before=newLines.length;
             polyShape(part.polygon,part.thickness);
+            newLines.splice(-2); // its own representation and shape: the solid goes into the part's
             const index=newLines.findIndex((l,i)=>i>=before && l.includes('=IFCEXTRUDEDAREASOLID('));
             const axis=ax3(0,0,part.z-part.thickness);
             newLines[index]=newLines[index].replace(/IFCEXTRUDEDAREASOLID\((#[0-9]+),#[0-9]+,/,`IFCEXTRUDEDAREASOLID($1,${REF(axis)},`);
@@ -1344,14 +1290,14 @@ export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, cen
         if (wasEdited(f)) {
           console.log('[patchIFC] Furniture (Edited):', { id: f.id, name: f.name, expId });
         }
-        const { x, y, w, d: depth, h, rotation = 0 } = f.geom;
+        const { x, y, w, d: depth, h, rotation = 0, elevation = 0 } = f.geom;
         // Use ObjectPlacement world origin so original local geometry renders correctly.
         const fpw = f.geom._placementWorld;
         const fpx = fpw ? fpw[0] : (x + w / 2);
         const fpy = fpw ? fpw[1] : (y + depth / 2);
         if (expId) {
           if (wasEdited(f)) {
-            const fPlac = plac(parentPlacId, fpx + cox, fpy + coy, 0, Math.cos(rotation), Math.sin(rotation));
+            const fPlac = plac(parentPlacId, fpx + cox, fpy + coy, elevation, Math.cos(rotation), Math.sin(rotation));
             if (!wasShapeEdited(f) && fpw) {
               patchPlacement(expId, fPlac);
             } else {
@@ -1360,7 +1306,7 @@ export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, cen
           }
           break;
         }
-        const fPlac = plac(parentPlacId, fpx + cox, fpy + coy, 0, Math.cos(rotation), Math.sin(rotation));
+        const fPlac = plac(parentPlacId, fpx + cox, fpy + coy, elevation, Math.cos(rotation), Math.sin(rotation));
         {
           const fShape = modelShape(buildFurnitureModel(f)) ?? boxShape(w, h, depth, [0.45, 0.55, 0.45]);
           const id = emit(`IFCFURNISHINGELEMENT(${S(f.GlobalId)},$,${S(f.name)},$,$,${REF(fPlac)},${REF(fShape)},$)`);
@@ -1487,6 +1433,121 @@ export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, cen
     }
   }
 
+  // ── Open sides (IfcVirtualElement) and the spaces they bound: matched by GlobalId ──
+  {
+    const unquote = (v: string | undefined) => (v ?? '').replace(/^'|'$/g, '');
+    const project = Object.values(items).find(item => item.type === 'Project');
+    const read = new Set(project?.type === 'Project' ? project.readVirtualElements : []);
+    const elements = Object.values(items).filter(isVirtualElement);
+    const liveSpaces = new Set(Object.values(items).flatMap(i => (i.type === 'Room' ? resolveExpId(i) ?? [] : [])));
+    const inFile = new Map<string, string>(), boundaries = new Map<string, string[]>();
+    for (const [id, ent] of lineIndex) if (ent.type === 'IFCVIRTUALELEMENT') inFile.set(unquote(splitArgs(ent.args)[0]), id);
+    const fileIds = new Set(inFile.values());
+    if (fileIds.size) for (const [id, ent] of lineIndex) {
+      if (!ent.type.startsWith('IFCRELSPACEBOUNDARY')) continue;
+      const element = splitArgs(ent.args)[5]?.slice(1);
+      if (fileIds.has(element)) boundaries.set(element, [...(boundaries.get(element) ?? []), id]);
+    }
+    /** Lines that something else refers to, such as a second-level boundary its counterpart, must stay. */
+    const referenced = (id: string) => [...lineIndex.values()].some(ent => new RegExp(`#${id}\\b`).test(ent.args));
+    const drop = (id: string) => {
+      if (!referenced(id)) { const { start, end } = lineIndex.get(id)!; patches.push({ start, end, replacement: '' }); return; }
+      const a = splitArgs(lineIndex.get(id)!.args);
+      a[6] = '$';
+      patchLine(id, a);
+    };
+    const contexts = [...lineIndex].filter(([, ent]) => ent.type === 'IFCGEOMETRICREPRESENTATIONCONTEXT');
+    const planCtx = contexts.length ? parseInt(contexts[0][0], 10) : ctxId;
+
+    for (const item of elements) {
+      const expId = inFile.get(item.GlobalId);
+      const { x1, y1, x2, y2 } = item.geom, len = Math.hypot(x2 - x1, y2 - y1) || 1;
+      // An element read from the file and not touched keeps its lines.
+      const untouched = !!expId && item.id === `ve_${expId}` && !wasEdited(item);
+      let element: string | number = expId ?? '';
+      if (!untouched) {
+        const storeyId = item.parentId ?? '';
+        const placement = plac(storeyPlacIds[storeyId] ?? defaultStoreyPlacId, x1 + cox, y1 + coy, 0, (x2 - x1) / len, (y2 - y1) / len);
+        const shape = virtualElementShape(emit, item.geom, { plan: planCtx, body: ctxId }, uf, isIfc4);
+        if (expId) {
+          const a = splitArgs(lineIndex.get(expId)!.args);
+          a[2] = S(item.Name || item.name); a[5] = REF(placement); a[6] = REF(shape);
+          patchLine(expId, a);
+        } else {
+          element = emit(`IFCVIRTUALELEMENT(${S(item.GlobalId)},$,${S(item.Name || item.name)},$,${S(OPEN_SIDE_OBJECT_TYPE)},${REF(placement)},${REF(shape)},$)`);
+          getBucket(storeyId).contained.push(element);
+        }
+      }
+      const wanted = new Map(item.boundedSpaces.flatMap(id => {
+        const space = items[id], spaceExp = space?.type === 'Room' ? resolveExpId(id) : null;
+        return spaceExp && space.type === 'Room' ? [[spaceExp, space] as const] : [];
+      }));
+      const written = new Set<string>();
+      for (const id of expId ? boundaries.get(expId) ?? [] : []) {
+        const a = splitArgs(lineIndex.get(id)!.args), spaceExp = a[4]?.slice(1), space = wanted.get(spaceExp);
+        // Only a room deleted here, or one the survey no longer puts beside, ends a boundary. Another
+        // tool may have written several for one space, or one towards the outside: they are its own.
+        if (!space && lineIndex.get(spaceExp)?.type === 'IFCSPACE' && !(untouched && liveSpaces.has(spaceExp))) { drop(id); continue; }
+        written.add(spaceExp);
+        // Its surface was drawn in the space's frame: out of date once either of them moved.
+        if ((!untouched || wasEdited(space)) && a[6] !== '$') { a[6] = '$'; patchLine(id, a); }
+      }
+      for (const [spaceExp, space] of wanted) {
+        if (written.has(spaceExp)) continue;
+        // Only the frame of a space placed by skAItch is known; the surface is optional.
+        const [px, py] = space.geom._placementWorld ?? space.geom.polygon[0] ?? [0, 0];
+        const surface = newExpIds.has(space.id) ? boundarySurface(emit, item.geom, [px, py], uf) : null;
+        emit(virtualBoundary(item, space.id, spaceExp, element, surface));
+      }
+    }
+    // Deleted in the editor. Elements the importer could not read are not: they stay as they are.
+    const live = new Set(elements.map(item => item.GlobalId));
+    for (const [globalId, expId] of inFile) {
+      const a = splitArgs(lineIndex.get(expId)!.args);
+      if (live.has(globalId) || !(read.has(globalId) || unquote(a[4]) === OPEN_SIDE_OBJECT_TYPE)) continue;
+      a[5] = '$'; a[6] = '$';
+      patchLine(expId, a);
+      (boundaries.get(expId) ?? []).forEach(drop);
+    }
+  }
+
+  // ── Walls, doors, windows and the spaces they bound ─────────────────────────────────────────
+  // Only what skAItch wrote is written again; a pair another tool described is left to it.
+  {
+    const wanted = elementBoundaries(items).flatMap(boundary => {
+      const space = resolveExpId(boundary.room), element = resolveExpId(boundary.element);
+      return space && element ? [{ boundary, space, element, pair: `${space}:${element}` }] : [];
+    });
+    const changed = new Set(Object.values(items).flatMap(i => {
+      const moved = i.type === 'Room' || i.type === 'Wall' ? wasEdited(i) : (i.type === 'Door' || i.type === 'Window') && (wasEdited(i) || wasEdited(items[i.geom.wallId]));
+      return moved ? resolveExpId(i) ?? [] : [];
+    }));
+    const pairs = new Map(wanted.map(w => [w.pair, w.boundary])), written = new Set<string>(), renewed = new Set<string>(), external = new Set<string>();
+    // What the file says of an external wall stays true as long as the model says nothing.
+    const exposureOf = (boundary: ElementBoundary, element: string) => (!boundary.sideKnown && external.has(element) ? 'EXTERNAL' : boundary.exposure);
+    for (const [id, ent] of lineIndex) {
+      if (!ent.type.startsWith('IFCRELSPACEBOUNDARY')) continue;
+      const a = splitArgs(ent.args), space = a[4]?.slice(1), element = a[5]?.slice(1), pair = `${space}:${element}`;
+      const own = unquoteStep(a[3]) === ELEMENT_BOUNDARY_ORIGIN;
+      if (own && a[8] === '.EXTERNAL.') external.add(element);
+      if (own && (!pairs.has(pair) || changed.has(space) || changed.has(element))) {
+        patches.push({ start: ent.start, end: ent.end, replacement: '' });
+        renewed.add(pair);
+        continue;
+      }
+      written.add(pair);
+      // Neither moved, yet a room may have come or gone across the wall.
+      const exposure = own && `.${exposureOf(pairs.get(pair)!, element)}.`;
+      if (exposure && a[8] !== exposure) { a[8] = exposure; patchLine(id, a); }
+    }
+    for (const { boundary, space, element, pair } of wanted) {
+      if (written.has(pair) || !(renewed.has(pair) || changed.has(space) || changed.has(element) || newExpIds.has(boundary.room.id) || newExpIds.has(boundary.element.id))) continue;
+      const [px, py] = boundary.room.geom._placementWorld ?? boundary.room.geom.polygon[0] ?? [0, 0];
+      const surface = newExpIds.has(boundary.room.id) ? boundarySurface(emit, boundary.geom, [px, py], uf) : null;
+      emit(elementBoundary({ ...boundary, exposure: exposureOf(boundary, element) }, space, element, surface));
+    }
+  }
+
   const existingWallConnections = new Set<string>();
   for (const ent of lineIndex.values()) {
     if (ent.type !== 'IFCRELCONNECTSPATHELEMENTS') continue;
@@ -1513,14 +1574,23 @@ export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, cen
     }
   }
 
+  // A relation kept from an earlier save, such as one holding annotations, already has this id.
+  const usedIds = new Set([...lineIndex.values()].filter(ent => ent.type.startsWith('IFCREL')).map(ent => unquoteStep(splitArgs(ent.args)[0])));
+  const relationId = (seed: string): string => {
+    let id = guid(seed);
+    for (let n = 2; usedIds.has(id); n++) id = guid(`${seed}_${n}`);
+    usedIds.add(id);
+    return id;
+  };
+
   // ── Relationship lines for new (injected) elements ─────────���─────────────────
   for (const [storeyId, bkt] of Object.entries(buckets)) {
     const expId = storeyExpIds[storeyId] ?? defaultStoreyExpId;
     if (!expId) continue;
     if (bkt.contained.length > 0)
-      emit(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${S(guid(`rel_c_${storeyId}`))},$,$,$,(${bkt.contained.map(REF).join(',')}),#${expId})`);
+      emit(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${S(relationId(`rel_c_${storeyId}`))},$,$,$,(${bkt.contained.map(REF).join(',')}),#${expId})`);
     if (bkt.spaces.length > 0)
-      emit(`IFCRELAGGREGATES(${S(guid(`rel_a_${storeyId}`))},$,$,$,#${expId},(${bkt.spaces.map(REF).join(',')}))`);
+      emit(`IFCRELAGGREGATES(${S(relationId(`rel_a_${storeyId}`))},$,$,$,#${expId},(${bkt.spaces.map(REF).join(',')}))`);
   }
 
   // Detach only changed products. Imported sets and individual measures can be shared.
@@ -1568,6 +1638,15 @@ export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, cen
     }
   }
 
+  // What the changed lines no longer refer to: an old placement or shape goes unless still used.
+  // So do lines written above that nothing ended up using.
+  const released = new Set<string>(newLines.map(line => line.slice(1, line.indexOf('='))));
+  const before = new Map([...lineIndex.values()].map(line => [line.start, line.args]));
+  for (const p of patches) {
+    const kept = new Set(stepRefs(p.replacement));
+    for (const ref of stepRefs(before.get(p.start) ?? '')) if (!kept.has(ref)) released.add(ref);
+  }
+
   // ── Apply patches back-to-front (preserves string offsets) ──────────────────
   patches.sort((a, b) => b.start - a.start);
   for (const p of patches)
@@ -1581,6 +1660,9 @@ export async function patchIFC(items: ItemsMap, originalBuffer: ArrayBuffer, cen
       stepText = stepText.slice(0, at) + '\n' + newLines.join('\n') + stepText.slice(at);
   }
 
-
+  if (released.size) {
+    const lines = indexStep(stepText), orphans = orphanLines(stepText, lines, released);
+    if (orphans.size) stepText = rewriteLines(stepText, lines, orphans);
+  }
   return stepText;
 }

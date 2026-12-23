@@ -706,6 +706,8 @@
   "Stove height": "炉子高度",
   "Flue pipe diameter": "烟管直径",
   "Columns": "柱",
+  "Open sides": "开放边",
+  "Open side of a room: there is no wall here, and nothing to show in 3D.": "房间的开放边：此处没有墙，3D 中也没有可显示的内容。",
   "Chimneys and stoves": "烟囱和炉子",
   "Fire": "消防",
   "Fire safety": "消防安全",
@@ -748,5 +750,10 @@
   "Reads images": "可读取图像",
   "Edits the project": "可编辑项目",
   "BIM assistant": "BIM 助手",
-  "The model stopped without answering or acting. Try again, or choose another model in the AI settings.": "模型未作出回答或操作就停止了。请重试，或在 AI 设置中选择其他模型。"
+  "The model stopped without answering or acting. Try again, or choose another model in the AI settings.": "模型未作出回答或操作就停止了。请重试，或在 AI 设置中选择其他模型。",
+  "Open side": "开放边",
+  "Open side (O)": "开放边 (O)",
+  "Drag along the side of a room that has no wall.": "沿房间没有墙的一边拖动。",
+  "No room has a side here. Draw along the outline of a room.": "此处没有房间的边。请沿房间轮廓绘制。",
+  "There is already a wall or an open side here.": "此处已有墙或开放边。"
 }

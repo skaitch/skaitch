@@ -706,6 +706,8 @@
   "Stove height": "Высота печи",
   "Flue pipe diameter": "Диаметр трубы",
   "Columns": "Колонны",
+  "Open sides": "Открытые стороны",
+  "Open side of a room: there is no wall here, and nothing to show in 3D.": "Открытая сторона помещения: здесь нет стены, и в 3D показывать нечего.",
   "Chimneys and stoves": "Дымоходы и печи",
   "Fire": "Пожар",
   "Fire safety": "Пожарная безопасность",
@@ -748,5 +750,10 @@
   "Reads images": "Читает изображения",
   "Edits the project": "Изменяет проект",
   "BIM assistant": "BIM-ассистент",
-  "The model stopped without answering or acting. Try again, or choose another model in the AI settings.": "Модель остановилась, не ответив и ничего не сделав. Повторите попытку или выберите другую модель в настройках ИИ."
+  "The model stopped without answering or acting. Try again, or choose another model in the AI settings.": "Модель остановилась, не ответив и ничего не сделав. Повторите попытку или выберите другую модель в настройках ИИ.",
+  "Open side": "Открытая сторона",
+  "Open side (O)": "Открытая сторона (O)",
+  "Drag along the side of a room that has no wall.": "Проведите вдоль стороны помещения, где нет стены.",
+  "No room has a side here. Draw along the outline of a room.": "Здесь нет стороны помещения. Проведите линию вдоль контура помещения.",
+  "There is already a wall or an open side here.": "Здесь уже есть стена или открытая сторона."
 }

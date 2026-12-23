@@ -1,6 +1,7 @@
 // Shared catalog for local and remote MCP clients.
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { TECHNICAL_DISCIPLINES } from './types/ifc.js';
+import { FINISH_NATURES } from './survey/finishes.js';
 const PIXEL_SPACE = { type: 'string', enum: ['plan', 'image'], description: 'With coordinates_in_pixels: "image" when pixels were measured on the image attached by get_storey_floorplan (it may be downscaled, see its image calibration); "plan" (default) for full-resolution plan pixels (plan.w × plan.h).' };
 const STAIR_ARRIVAL = {
   type: 'object',
@@ -25,6 +26,7 @@ const furnitureProperties = {
   ], description: 'Coordinate or marker toward the functional front defined by the catalogue frontAngle and frontDescription: cabinet/appliance doors, sink user side, seating knees, TV screen, bed feet, shower entry. Use anchor=back for the opposite rear attachment. Symmetric models use their documented reference axis; prefer anchor=center. Never infer the front from the width axis. Custom models without metadata use +X. Do not combine with rotation.' },
   width: { type: 'number', exclusiveMinimum: 0 }, depth: { type: 'number', exclusiveMinimum: 0 },
   height: { type: 'number', exclusiveMinimum: 0 },
+  elevation: { type: 'number', minimum: 0, description: 'Underside above the floor in metres, for wall cabinets and hoods. Default 0, on the floor.' },
   rotation: { type: 'number', description: 'Radians counterclockwise, rotation of the model local axes about its centre. This is NOT universally its front bearing: WC rotation=0 faces south, -pi/2 west. Prefer facing_point.' },
   category: { type: 'string' }, model: { type: 'string' }, name: { type: 'string' },
   coordinates_in_pixels: { type: 'boolean', description: 'Only coordinate arrays use calibrated image pixels; offsets remain in world metres.' },
@@ -222,7 +224,7 @@ export const TOOLS = [
       properties: {
         ifc_type: {
           type: 'string',
-          description: 'IfcWall | IfcDoor | IfcWindow | IfcSpace | IfcBuildingStorey | IfcBuilding | IfcProject | IfcFurnishingElement',
+          description: 'IfcWall | IfcDoor | IfcWindow | IfcSpace | IfcBuildingStorey | IfcBuilding | IfcProject | IfcFurnishingElement | IfcVirtualElement (open side of a room)',
         },
         storey_id: { type: 'string', description: 'Filter by storey ID (optional)' },
       },
@@ -241,13 +243,134 @@ export const TOOLS = [
   },
   {
     name: 'get_survey',
-    description: 'Read-only: the on-site survey of a storey. Rooms, walls (face length, measure source, thickness and whether it was measured), openings, linked faces, diagonals and angles, closure checks, the survey reliability of each produced BIM element (measured, partial, assumed, modified) and its id, and each photo with its notes and photo cotes as text. No image data: call get_survey_photo to see a photo. The survey cannot be edited by the AI.',
+    description: 'Read-only: the on-site survey of a storey. Rooms, walls (face length, measure source, thickness and whether it was measured; open_side marks a side without a wall, such as an open kitchen; the model has an IfcVirtualElement there, shared by the rooms it separates), openings, linked faces, diagonals and angles, closure checks, the survey reliability of each produced BIM element (measured, partial, assumed, modified) and its id, and each photo with its notes and photo cotes as text. No image data: call get_survey_photo to see a photo. The survey cannot be edited by the AI.',
     inputSchema: { type: 'object', properties: { storey_id: { type: 'string', description: 'Storey whose survey to read.' } }, required: ['storey_id'] },
   },
   {
     name: 'get_survey_photo',
-    description: 'Read-only: one survey photo as an image, with its annotations (notes and photo cotes typed on site, positions relative to the image 0–1, origin top-left). Photo ids come from get_survey or get_element_properties.',
+    description: 'Read-only: one survey photo as an image, with its annotations (notes and photo cotes typed on site, positions relative to the image 0–1, origin top-left) and, for a wall, its length, corners and openings in metres. The best evidence of what stands along a wall: look at it before get_filmed_surface, which prevails only for positions in metres. Photo ids come from get_survey or get_element_properties.',
     inputSchema: { type: 'object', properties: { photo_id: { type: 'string' } }, required: ['photo_id'] },
+  },
+  {
+    name: 'get_filmed_surface',
+    description: 'Read-only, desktop app: look at one surface of a room filmed on site (get_survey: filmed_images above 0), to identify its finish: paint colour, wall covering, tiles, floor covering, and the furniture in front. Returns one image of the wall, floor or ceiling seen straight on from inside the room, with a ruler in metres from the top left corner; hatched parts were never filmed, which does not mean that nothing is there. Give photo to see one of the original photos listed in the answer instead. Surface "room" gives an overview: the plan with where each photo was taken from, and numbered photos of the whole room; with photo, that photo with a ruler from 0 to 1 and the furniture already placed or proposed drawn on it as numbered boxes. The user must agree once per project before any image is returned.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        storey_id: { type: 'string' },
+        room_id: { type: 'string', description: 'Surveyed room id, from get_survey.' },
+        surface: { type: 'string', description: 'A wall id of that room, "floor", "ceiling", or "room" for the overview.' },
+        depth_m: { type: 'number', minimum: 0, maximum: 3, description: 'Walls only: see the plane this far in front of the wall instead of the wall itself. Furniture must be measured at the depth of its front, or it looks too large and shifted: about 0.6 for base units, tall units and appliances, 0.35 for wall cabinets and hoods.' },
+        height_m: { type: 'number', minimum: 0, maximum: 2, description: 'Floor only: the plan seen from above at this height instead of the floor itself, going on 1 m behind openings. About 0.9 shows the outline of worktops, peninsulas, hob and sink to scale; 0.75 that of tables.' },
+        without_photos: { type: 'array', items: { type: 'integer', minimum: 1 }, description: 'Views to scale only: photos to leave out, by number, when something in front, such as a lamp, hides the fronts or a photo spoils the view.' },
+        photo: { type: 'integer', minimum: 1, description: 'Number of an original photo of the room, for a closer look; the numbers come from a previous answer.' },
+      },
+      required: ['storey_id', 'room_id', 'surface'],
+    },
+  },
+  {
+    name: 'resolve_room_proposals',
+    description: 'Accept or refuse pending furniture or finishes requested by the user. Read get_survey first. Accepting places furniture or replaces the finish on each selected surface. Use only for existing proposals.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        storey_id: { type: 'string' }, room_id: { type: 'string' },
+        kind: { type: 'string', enum: ['furniture', 'finishes'] },
+        action: { type: 'string', enum: ['accept', 'refuse'] },
+        targets: { type: 'array', minItems: 1, items: { type: 'string' }, description: 'Furniture proposal ids or pending finish surface keys from this survey room.' },
+      },
+      required: ['storey_id', 'room_id', 'kind', 'action', 'targets'],
+    },
+  },
+  {
+    name: 'propose_surface_finishes',
+    description: 'Propose the finish (paint, wallpaper, tiles, parquet, floor covering…) of walls, floor or ceiling of a surveyed room, after looking at them with get_survey_photo or get_filmed_surface. Use apply=true to set requested finishes, replacing existing finishes on those surfaces. Otherwise use resolve_room_proposals later. One main finish per surface; zones are rectangles with another finish, such as a tiled splashback. Do not make furniture, doors or windows into zones, and do not propose a surface that you could not see.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        storey_id: { type: 'string' },
+        room_id: { type: 'string', description: 'Surveyed room id, from get_survey.' },
+        apply: { type: 'boolean', description: 'True for a requested model change. False or omitted for proposals only.' },
+        finishes: {
+          type: 'array', minItems: 1,
+          items: {
+            type: 'object',
+            properties: {
+              surface: { type: 'string', description: 'A wall id of that room, "floor" or "ceiling".' },
+              nature: { type: 'string', enum: FINISH_NATURES },
+              color: { type: 'string', description: 'Main colour as #rrggbb, corrected for the lighting: a white ceiling lit by a warm lamp is white.' },
+              pattern: { type: 'string', description: 'Pattern, tile or board format, laying; in the language of the user.' },
+              confidence: { type: 'string', enum: ['low', 'medium', 'high'] },
+              note: { type: 'string', description: 'What is uncertain, in the language of the user.' },
+              zones: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    name: { type: 'string', description: 'Such as "splashback", in the language of the user.' },
+                    nature: { type: 'string', enum: FINISH_NATURES }, color: { type: 'string', description: '#rrggbb' }, pattern: { type: 'string' },
+                    x_m: { type: 'number', description: 'Left side, metres from the left of the view.' }, y_m: { type: 'number', description: 'Top side, metres from the top of the view.' },
+                    w_m: { type: 'number' }, h_m: { type: 'number' },
+                  },
+                  required: ['nature', 'color', 'x_m', 'y_m', 'w_m', 'h_m'],
+                },
+              },
+            },
+            required: ['surface', 'nature', 'color', 'confidence'],
+          },
+        },
+      },
+      required: ['storey_id', 'room_id', 'finishes'],
+    },
+  },
+  {
+    name: 'propose_room_furniture',
+    description: 'Propose the furniture seen in a surveyed room, after looking at its wall photos (get_survey_photo) and, when it was filmed, get_filmed_surface. A film is not required: positions along a wall can be measured on its photo. For units in rows along a wall, say where each piece is on the wall view (surface, x_m, y_m, w_m, h_m, depth_m). For what stands away from walls or juts out (peninsula, island, table), give surface "floor" and the rectangle read on the floor view taken at the height of its top. Views to scale are more precise than photos. Only for what they do not show (lamp, chair), give photos instead: the rectangle around it on one or more photos. skAItch computes its place on the plan and answers with its size and how well it fits each photo. Sending the same name again corrects that piece, on the same wall for units measured on a wall. The answer lists in to_check what looks wrong: deal with each line. Use apply=true to create requested pieces or resolve_room_proposals later for proposals; a new call replaces the ones still waiting on the same wall view, so give all the pieces of a wall together. Use this rather than create_furniture for what the images show.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        storey_id: { type: 'string' },
+        room_id: { type: 'string', description: 'Surveyed room id, from get_survey.' },
+        apply: { type: 'boolean', description: 'True for a requested model change. False or omitted for proposals only.' },
+        furniture: {
+          type: 'array', minItems: 1, maxItems: 60,
+          items: {
+            type: 'object',
+            properties: {
+              surface: { type: 'string', description: 'Wall id the piece stands against, or "floor" for a piece measured on the floor view, also with height_m: its rectangle may then run through an opening. Leave out with photos.' },
+              photos: {
+                type: 'array', minItems: 1, maxItems: 8,
+                description: 'Rectangles around the piece on photos read with get_filmed_surface (surface "room", photo). Two or three photos taken from different places give its depth.',
+                items: {
+                  type: 'object',
+                  properties: {
+                    photo: { type: 'integer', minimum: 1 },
+                    left: { type: 'number', minimum: 0, maximum: 1 }, top: { type: 'number', minimum: 0, maximum: 1 }, right: { type: 'number', minimum: 0, maximum: 1 }, bottom: { type: 'number', minimum: 0, maximum: 1 },
+                  },
+                  required: ['photo'],
+                  description: 'Edges of the piece on the rulers, 0 to 1 from the top left corner; 0 or 1 where the photo cuts it. Leave out an edge hidden behind something else.',
+                },
+              },
+              raised: { type: 'boolean', description: 'With photos: true when it hangs or stands on something else than the floor.' },
+              against: { type: 'array', items: { type: 'string' }, maxItems: 2, description: 'Required with photos: ids of the walls it touches or starts from, also when other units hide the wall behind it. An empty list means that you can see it stands free on all sides.' },
+              catalogue_id: { type: 'string', description: 'Nearest model, from get_catalogue_by_type (Furniture). Leave out only for a filler or an end panel, or when none is close: a plain block of its colour is made. cuisine-colonne shows an oven; plain tall doors are cuisine-refri-encastre or cuisine-colonne-rangement.' },
+              name: { type: 'string', description: 'In the language of the user.' },
+              x_m: { type: 'number', description: 'Left side, metres from the left of the view.' }, y_m: { type: 'number', description: 'Top side, metres from the top of the view (the ceiling on a wall view).' },
+              w_m: { type: 'number', description: 'Width on the view, from one joint between fronts to the next, as read: wide drawer units reach 1.20 m.' }, h_m: { type: 'number', description: 'Height on the view; down to the floor for a piece standing on it. On the floor view, the other side of the footprint.' },
+              depth_m: { type: 'number', description: 'Wall pieces: from the wall to the front, the depth_m of the view it was measured on.' },
+              own_depth_m: { type: 'number', description: 'Wall pieces that do not stand against the wall, such as the units of a peninsula in front of an opening: from their front to their back, often 0.60. Their front stays at depth_m and their back goes on through the opening. Leave out otherwise.' },
+              height_m: { type: 'number', description: 'Pieces on the floor view only: height of their top above the floor, also for an appliance on a worktop.' },
+              facing: { type: 'string', description: 'Pieces on the floor view or on photos: id of the wall the front looks at.' },
+              color: { type: 'string', description: 'Main colour of the fronts, #rrggbb, corrected for the lighting.' },
+              confidence: { type: 'string', enum: ['low', 'medium', 'high'] },
+              note: { type: 'string', description: 'What is uncertain, in the language of the user.' },
+            },
+            required: ['name', 'confidence'],
+          },
+        },
+      },
+      required: ['storey_id', 'room_id', 'furniture'],
+    },
   },
   {
     name: 'get_wall_connections',
@@ -453,7 +576,7 @@ export const TOOLS = [
   },
   {
     name: 'update_element',
-    description: 'Update an element by ID or GlobalId. Use get_element_properties first. properties accepts name and editable type-specific fields (e.g. description, category, model, function, Material). geometry accepts stair parameters as in create_stair (count:null restores automatic calculation; flightSteps:null and winderSteps:null clear measured counts); other type-specific fields: furniture/generic x,y,w,d,h,rotation (radians); roof polygon,thickness,elevation,roofType,pitch (degrees),overhang,ridgeSwap,edges (as in create_roof); room polygon,height; slab polygon,thickness; marker x,y; dimension x1,y1,x2,y2; section x1,y1,x2,y2 (vertical cut) OR origin,normal ([plan x,elevation,-plan y] world coordinates), plus positive depth in metres; never mix line coordinates with origin/normal; technical x,y,rotation,mountHeight; storey level,elevation,thickness. Coordinates are in metres. For walls and doors/windows use update_wall and update_opening for geometry.',
+    description: 'Update an element by ID or GlobalId. Use get_element_properties first. properties accepts name and editable type-specific fields (e.g. description, category, model, function, Material). geometry accepts stair parameters as in create_stair (count:null restores automatic calculation; flightSteps:null and winderSteps:null clear measured counts); other type-specific fields: furniture/generic x,y,w,d,h,rotation (radians); furniture also furnitureColor (#rrggbb), the colour of its fronts or body; kitchen units with doors or drawers also handle (none, bar, knob) and handleColor (#rrggbb); roof polygon,thickness,elevation,roofType,pitch (degrees),overhang,ridgeSwap,edges (as in create_roof); room polygon,height; slab polygon,thickness; marker x,y; dimension x1,y1,x2,y2; section x1,y1,x2,y2 (vertical cut) OR origin,normal ([plan x,elevation,-plan y] world coordinates), plus positive depth in metres; never mix line coordinates with origin/normal; technical x,y,rotation,mountHeight; storey level,elevation,thickness. Coordinates are in metres. For walls and doors/windows use update_wall and update_opening for geometry.',
     inputSchema: { type: 'object', properties: {
       id: { type: 'string', description: 'Element ID or GlobalId' },
       arrival: STAIR_ARRIVAL,
@@ -488,7 +611,7 @@ export const TOOLS = [
   },
   {
     name: 'update_furniture',
-    description: 'Update furniture by ID or GlobalId: select a catalogue model, change dimensions, move from a marker, or orient toward a reference. Read get_element_properties first. Omitted fields retain current values; catalogue selection applies model dimensions.',
+    description: 'Update furniture by ID or GlobalId: select a catalogue model, change dimensions, move from a marker, or orient toward a reference. Read get_element_properties first. Omitted fields retain current values; catalogue selection applies model dimensions. A new width or depth without point keeps the middle of its back where it is: it widens equally on both sides. Give point with anchor "back" or "center" to keep one side in place instead.',
     inputSchema: { type: 'object', properties: { ...furnitureProperties, id: { type: 'string' } }, required: ['id'] },
   },
   {

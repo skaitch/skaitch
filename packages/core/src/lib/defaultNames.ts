@@ -30,6 +30,7 @@ const NAMES = {
   slab: { fr: 'Dalle', en: 'Slab' },
   furniture: { fr: 'Meuble', en: 'Furniture' },
   column: { fr: 'Poteau', en: 'Column' },
+  openSide: { fr: 'côté ouvert', en: 'open side' },
   chimney: { fr: 'Cheminée', en: 'Chimney' },
   newDoor: { fr: 'Nouvelle porte', en: 'New door' },
   newWindow: { fr: 'Nouvelle fenêtre', en: 'New window' },

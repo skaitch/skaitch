@@ -36,6 +36,11 @@ export function furniturePlacement(args: Record<string, unknown>, items: ItemsMa
     if (value <= 0) throw new Error(`${arg} must be positive.`);
     g[field] = value;
   }
+  if (!current && modelDef?.defaults.elevation) g.elevation = modelDef.defaults.elevation;
+  if (args.elevation !== undefined) {
+    if (finite(args.elevation, 'elevation') < 0) throw new Error('elevation must not be negative.');
+    g.elevation = args.elevation || undefined;
+  }
   if (args.anchor !== undefined && args.anchor !== 'origin' && args.anchor !== 'center' && args.anchor !== 'back') throw new Error('anchor must be origin, center or back.');
   if (args.point === undefined && !current) throw new Error('point is required for creation.');
   if (args.anchor !== undefined && args.point === undefined) throw new Error('anchor requires point.');
@@ -53,6 +58,13 @@ export function furniturePlacement(args: Record<string, unknown>, items: ItemsMa
     const dx = target[0] - (g.x + g.w / 2), dy = target[1] - (g.y + g.d / 2);
     if (Math.hypot(dx, dy) < 1e-9) throw new Error('facing_point must differ from the furniture centre.');
     g.rotation = Math.atan2(dy, dx) - frontAngle;
+  }
+  if (current && !def && args.point === undefined && (args.width !== undefined || args.depth !== undefined)) {
+    // Resized where it stands: the middle of its back does not move, so it stays against its wall however it is turned.
+    const old = current.geom, turn = finite(old.rotation ?? 0, 'rotation'), c = Math.cos(turn), s = Math.sin(turn);
+    const reach = (w: number, d: number) => Math.min(w / (2 * Math.abs(Math.cos(frontAngle))), d / (2 * Math.abs(Math.sin(frontAngle))));
+    const by = reach(g.w, g.d) - reach(old.w, old.d), ahead = [Math.cos(frontAngle) * by, Math.sin(frontAngle) * by];
+    g.x += (old.w - g.w) / 2 + ahead[0] * c - ahead[1] * s; g.y += (old.d - g.d) / 2 + ahead[0] * s + ahead[1] * c;
   }
   if (args.point !== undefined && args.anchor === 'back') {
     const front = g.rotation + frontAngle;

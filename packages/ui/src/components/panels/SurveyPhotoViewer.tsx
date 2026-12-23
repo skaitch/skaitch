@@ -6,8 +6,8 @@ import PhotoNotePin from '../survey/PhotoNotePin';
  * Read-only survey photo with its notes and photo cotes drawn where they were placed on site
  * (ADR 0016, addendum). Annotations are corrected in the Survey app only.
  */
-export default function SurveyPhotoViewer({ photo, title, lang, onClose }: {
-  photo: ElementPhoto; title: string; lang: string; onClose: () => void;
+export default function SurveyPhotoViewer({ photo, title, lang, onClose, onDelete }: {
+  photo: ElementPhoto; title: string; lang: string; onClose: () => void; onDelete?: () => void;
 }) {
   const tr = (fr: string, en: string) => (lang === 'fr' ? fr : en);
   const [noteStates, setNoteStates] = useState<Record<string, boolean>>({});
@@ -56,8 +56,11 @@ export default function SurveyPhotoViewer({ photo, title, lang, onClose }: {
               }}>{collapsed ? <PhotoNotePin /> : <><b>{i + 1}.</b> {n.text}</>}</button>;
           })}
         </div>
-        <figcaption style={{ color: '#eee', fontSize: 12, display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+        <figcaption style={{ color: '#eee', fontSize: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
           <span>{title}{photo.annotations ? ` · ${notes.length} post-it · ${measures.length} ${tr('cote(s)', 'cote(s)')}` : ''}</span>
+          {onDelete && <button className="btn" onClick={() => {
+            if (window.confirm(tr('Supprimer cette photo du projet ? Elle reste dans skAItch Survey.', 'Delete this photo from the project? It stays in skAItch Survey.'))) { onDelete(); onClose(); }
+          }}>{tr('Supprimer', 'Delete')}</button>}
           <span style={{ opacity: 0.7 }}>{tr('Lecture seule — les annotations se corrigent dans skAItch Survey', 'Read-only — annotations are edited in skAItch Survey')}</span>
         </figcaption>
       </figure>

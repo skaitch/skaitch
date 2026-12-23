@@ -706,6 +706,8 @@
   "Stove height": "Ofenhöhe",
   "Flue pipe diameter": "Rohrdurchmesser",
   "Columns": "Stützen",
+  "Open sides": "Offene Seiten",
+  "Open side of a room: there is no wall here, and nothing to show in 3D.": "Offene Seite eines Raums: Hier gibt es keine Wand und in 3D nichts zu zeigen.",
   "Chimneys and stoves": "Kamine und Öfen",
   "Fire": "Brand",
   "Fire safety": "Brandschutz",
@@ -748,5 +750,10 @@
   "Reads images": "Liest Bilder",
   "Edits the project": "Bearbeitet das Projekt",
   "BIM assistant": "BIM-Assistent",
-  "The model stopped without answering or acting. Try again, or choose another model in the AI settings.": "Das Modell hat ohne Antwort oder Aktion aufgehört. Versuchen Sie es erneut oder wählen Sie in den KI-Einstellungen ein anderes Modell."
+  "The model stopped without answering or acting. Try again, or choose another model in the AI settings.": "Das Modell hat ohne Antwort oder Aktion aufgehört. Versuchen Sie es erneut oder wählen Sie in den KI-Einstellungen ein anderes Modell.",
+  "Open side": "Offene Seite",
+  "Open side (O)": "Offene Seite (O)",
+  "Drag along the side of a room that has no wall.": "Ziehen Sie entlang der Seite eines Raums ohne Wand.",
+  "No room has a side here. Draw along the outline of a room.": "Hier hat kein Raum eine Seite. Zeichnen Sie entlang der Kontur eines Raums.",
+  "There is already a wall or an open side here.": "Hier gibt es bereits eine Wand oder eine offene Seite."
 }

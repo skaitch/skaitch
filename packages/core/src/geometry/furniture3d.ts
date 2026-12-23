@@ -1,6 +1,16 @@
 import * as THREE from 'three';
 import type { IfcFurnitureEntity } from '../types/ifc.js';
 
+/** Kitchen units with doors or drawers, whose handles can be chosen. A sink set in a worktop has none. */
+export const hasHandles = (model: string, height: number) => height >= 0.3 && /^cuisine-(meuble-(bas|tiroirs|haut)|colonne|refri-encastre|lave-vaisselle|ilot$|evier)/.test(model);
+
+/** Kitchen units whose fronts take the colour chosen, with or without handles. */
+export const hasFronts = (model: string, height: number) => hasHandles(model, height) || /^cuisine-(angle|meuble-ouvert)$/.test(model);
+
+/** Heights of the handles, as shares of the unit's, for the models drawn without any. */
+const handleHeights = (model: string) => model === 'cuisine-meuble-tiroirs' ? [0.36, 0.7, 0.9]
+  : model === 'cuisine-colonne-rangement' ? [0.46, 0.54] : model === 'cuisine-refri-encastre' ? [0.32, 0.4] : [0.1];
+
 /**
  * 3D model of a piece of furniture, built from its category, model and finish settings.
  * Shared by the editor's 3D view and the IFC export so both show the same geometry (ADR 0002).
@@ -40,8 +50,67 @@ export function buildFurnitureModel(item: IfcFurnitureEntity, options: { translu
 
   const itemGroup = new THREE.Group();
 
+  const block = (width: number, height: number, depth: number, x: number, y: number, z: number, color: number, shininess = 40) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), new THREE.MeshPhongMaterial({ color, shininess }));
+    mesh.position.set(x, y, z);
+    mesh.castShadow = mesh.receiveShadow = true;
+    itemGroup.add(mesh);
+    return mesh;
+  };
+  const drum = (top: number, bottom: number, height: number, x: number, y: number, z: number, color: number) => {
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(top, bottom, height, 24), new THREE.MeshPhongMaterial({ color, shininess: 60 }));
+    mesh.position.set(x, y, z);
+    // Round pieces follow a footprint that is not square.
+    mesh.scale.z = d / w;
+    mesh.castShadow = mesh.receiveShadow = true;
+    itemGroup.add(mesh);
+  };
+  const seam = 0x8a8a8a, small = rawFinishColor ? cabinetColor : 0xb9bdc2;
+  // A worktop laid on the unit replaces the one drawn with it.
+  const ownTop = rawWorktopFinish !== 'none';
+
   // Custom stylized geometry based on category / model!
-  if (cat === 'Cuisine' || modelId.startsWith('cuisine-') || modelId.startsWith('electro-')) {
+  if (modelId === 'cuisine-meuble-tiroirs') {
+    const top = ownTop ? 0.04 : 0, body = h - top;
+    block(w, body, d, 0, body / 2, 0, cabinetColor);
+    if (top) block(w + 0.02, top, d + 0.02, 0, h - top / 2, 0, worktopColor, 70).name = 'worktop';
+    for (const at of [0.42, 0.78]) block(w, 0.012, 0.004, 0, body * at, d / 2, seam);
+  } else if (modelId === 'cuisine-meuble-ouvert') {
+    const top = ownTop ? 0.04 : 0, body = h - top, t = Math.min(0.018, w * 0.1);
+    block(w, body, t, 0, body / 2, -d / 2 + t / 2, cabinetColor);
+    for (const side of [-1, 1]) block(t, body, d, side * (w - t) / 2, body / 2, 0, cabinetColor);
+    for (const at of [0, 1, 2, 3]) block(w, t, d, 0, t / 2 + (body - t) * at / 3, 0, cabinetColor);
+    if (top) block(w + 0.02, top, d + 0.02, 0, h - top / 2, 0, worktopColor, 70).name = 'worktop';
+  } else if (modelId === 'cuisine-colonne-rangement' || modelId === 'cuisine-refri-encastre') {
+    block(w, h, d, 0, h / 2, 0, cabinetColor);
+    // The freezer door is the lower third.
+    block(w, 0.008, 0.004, 0, h * (modelId === 'cuisine-refri-encastre' ? 0.36 : 0.5), d / 2, seam);
+  } else if (modelId === 'deco-suspension') {
+    const shade = Math.min(h * 0.6, w * 0.8);
+    drum(w * 0.3, w / 2, shade, 0, shade / 2, 0, rawFinishColor ? cabinetColor : 0xe9dcc3);
+    drum(0.004, 0.004, h - shade, 0, (h + shade) / 2, 0, 0x333333);
+    drum(0.05, 0.05, 0.02, 0, h - 0.01, 0, 0x333333);
+  } else if (modelId === 'electro-bouilloire') {
+    drum(w * 0.3, w * 0.38, h * 0.85, -w * 0.12, h * 0.425, 0, small);
+    drum(w * 0.08, w * 0.08, h * 0.15, -w * 0.12, h * 0.925, 0, 0x222222);
+    block(w * 0.1, h * 0.6, d * 0.15, w * 0.42, h * 0.5, 0, 0x222222);
+    block(w * 0.25, h * 0.08, d * 0.15, w * 0.3, h * 0.76, 0, 0x222222);
+  } else if (modelId === 'electro-grille-pain') {
+    block(w, h, d, 0, h / 2, 0, small, 80);
+    for (const z of [-0.2, 0.2]) block(w * 0.75, 0.004, d * 0.14, 0, h, d * z, 0x222222);
+  } else if (modelId === 'electro-cafetiere') {
+    block(w, h, d * 0.45, 0, h / 2, -d * 0.275, rawFinishColor ? cabinetColor : 0x2b2b2b);
+    block(w, h * 0.3, d * 0.55, 0, h * 0.85, d * 0.225, rawFinishColor ? cabinetColor : 0x2b2b2b);
+    block(w, h * 0.08, d * 0.55, 0, h * 0.04, d * 0.225, 0x777777);
+  } else if (modelId === 'electro-robot') {
+    block(w, h * 0.35, d, 0, h * 0.175, 0, small);
+    drum(w * 0.36, w * 0.28, h * 0.55, 0, h * 0.625, 0, 0xc4c8cc);
+    drum(w * 0.37, w * 0.37, h * 0.1, 0, h * 0.95, 0, 0x333333);
+  } else if (modelId === 'electro-micro-ondes-pose') {
+    block(w, h, d, 0, h / 2, 0, small);
+    block(w * 0.68, h * 0.8, 0.006, -w * 0.12, h / 2, d / 2, 0x151515, 90);
+  }
+  else if (cat === 'Cuisine' || modelId.startsWith('cuisine-') || modelId.startsWith('electro-')) {
     // Kitchen Cabinet Base or Appliance
     if (modelId === 'electro-refri-americain') {
       // High-end American Fridge
@@ -106,6 +175,7 @@ export function buildFurnitureModel(item: IfcFurnitureEntity, options: { translu
         const barGeom = new THREE.CylinderGeometry(0.012, 0.012, w * 0.5);
         const barMat = new THREE.MeshPhongMaterial({ color: handleColor, specular: 0xffffff, shininess: 80 });
         const bar = new THREE.Mesh(barGeom, barMat);
+        bar.name = 'handle';
         bar.rotation.z = Math.PI / 2;
         bar.position.set(0, h - 0.08, d / 2 - 0.05);
         itemGroup.add(bar);
@@ -124,16 +194,32 @@ export function buildFurnitureModel(item: IfcFurnitureEntity, options: { translu
         itemGroup.add(part2);
 
         // Corner worktop
+        if (ownTop) {
         const ctopGeom = new THREE.BoxGeometry(w + 0.02, h * 0.04, d + 0.02);
         const ctopMat = new THREE.MeshPhongMaterial({ color: worktopColor, shininess: 60 });
         const ctop = new THREE.Mesh(ctopGeom, ctopMat);
         ctop.position.y = h - (h * 0.04) / 2;
+        ctop.name = 'worktop';
         itemGroup.add(ctop);
+        }
 
+      } else if (modelId === 'cuisine-hotte-murale' || modelId === 'cuisine-hotte-ilot') {
+        const steel = new THREE.MeshPhongMaterial({ color: rawFinishColor ? cabinetColor : 0xc6cacf, shininess: 90 });
+        const trim = new THREE.MeshPhongMaterial({ color: 0x30363c });
+        const part = (width: number, height: number, depth: number, y: number, z: number, material = steel) => {
+          const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+          mesh.position.set(0, y, z);
+          mesh.castShadow = mesh.receiveShadow = true;
+          itemGroup.add(mesh);
+        };
+        const canopy = Math.min(0.09, h * 0.25);
+        part(w, canopy * 0.64, d, canopy * 0.32, 0);
+        part(w, canopy * 0.36, d, canopy * 0.82, 0, trim);
+        part(w * 0.36, h - canopy, d * 0.5, (h + canopy) / 2, modelId === 'cuisine-hotte-ilot' ? 0 : -d / 4);
       } else if (modelId === 'cuisine-hotte') {
         // Range hood: angled stainless-steel body above cooktop height
         const hoodGeom = new THREE.BoxGeometry(w, h, d);
-        const hoodMat = new THREE.MeshPhongMaterial({ color: 0xd8d8d8, specular: 0xffffff, shininess: 90 }); // Stainless
+        const hoodMat = new THREE.MeshPhongMaterial({ color: rawFinishColor ? cabinetColor : 0xd8d8d8, specular: 0xffffff, shininess: 90 }); // Stainless
         const hood = new THREE.Mesh(hoodGeom, hoodMat);
         hood.position.y = h / 2;
         itemGroup.add(hood);
@@ -164,6 +250,7 @@ export function buildFurnitureModel(item: IfcFurnitureEntity, options: { translu
         const hbGeom = new THREE.CylinderGeometry(0.012, 0.012, w * 0.7);
         const hbMat = new THREE.MeshPhongMaterial({ color: handleColor, specular: 0xffffff, shininess: 80 });
         const hb = new THREE.Mesh(hbGeom, hbMat);
+        hb.name = 'handle';
         hb.rotation.z = Math.PI / 2;
         hb.position.set(0, h * 0.88, d / 2 + 0.02);
         itemGroup.add(hb);
@@ -182,10 +269,10 @@ export function buildFurnitureModel(item: IfcFurnitureEntity, options: { translu
         fzHandle.position.set(-w / 2 + 0.04, h * 0.65, d / 2 + 0.01);
         itemGroup.add(fzHandle);
 
-      } else if (modelId === 'cuisine-plan-travail') {
+      } else if (modelId.startsWith('cuisine-plan-travail')) {
         // Standalone worktop slab
         const ptGeom = new THREE.BoxGeometry(w, h || 0.05, d);
-        const ptMat = new THREE.MeshPhongMaterial({ color: worktopColor, shininess: 70, specular: 0x888888 });
+        const ptMat = new THREE.MeshPhongMaterial({ color: rawFinishColor && !rawWorktopFinish ? cabinetColor : worktopColor, shininess: 70, specular: 0x888888 });
         const pt = new THREE.Mesh(ptGeom, ptMat);
         pt.position.y = (h || 0.05) / 2;
         pt.castShadow = pt.receiveShadow = true;
@@ -193,10 +280,12 @@ export function buildFurnitureModel(item: IfcFurnitureEntity, options: { translu
 
       } else {
         // Generic kitchen cabinet (base unit, wall unit, oven column, evier, plaques, microondes)
-        const baseGeom = new THREE.BoxGeometry(w, h * 0.96, d);
+        // Only what people work on has a worktop; a hob or a sink alone is set in one.
+        const thin = h < 0.3, topped = ownTop && !thin && !/haut|colonne|microondes/.test(modelId), bodyHeight = topped ? h * 0.96 : h;
+        const baseGeom = new THREE.BoxGeometry(w, bodyHeight, d);
         const baseMat = new THREE.MeshPhongMaterial({ color: cabinetColor, flatShading: true });
         const baseMesh = new THREE.Mesh(baseGeom, baseMat);
-        baseMesh.position.y = (h * 0.96) / 2;
+        baseMesh.position.y = bodyHeight / 2;
         baseMesh.castShadow = baseMesh.receiveShadow = true;
         itemGroup.add(baseMesh);
 
@@ -206,13 +295,15 @@ export function buildFurnitureModel(item: IfcFurnitureEntity, options: { translu
         const topMesh = new THREE.Mesh(topGeom, topMat);
         topMesh.position.y = h - (h * 0.04) / 2;
         topMesh.castShadow = topMesh.receiveShadow = true;
-        itemGroup.add(topMesh);
+        topMesh.name = 'worktop';
+        if (topped) itemGroup.add(topMesh);
 
         // Handle bar (chrome by default, auto-contrasted)
-        if (!modelId.includes('haut') && !modelId.includes('plan-travail') && !modelId.includes('hotte')) {
+        if (!thin && !modelId.includes('haut') && !modelId.includes('plan-travail') && !modelId.includes('hotte')) {
           const barGeom = new THREE.CylinderGeometry(0.008, 0.008, w * 0.55);
           const barMat = new THREE.MeshPhongMaterial({ color: handleColor, specular: 0xffffff, shininess: 90 });
           const bar = new THREE.Mesh(barGeom, barMat);
+          bar.name = 'handle';
           bar.rotation.z = Math.PI / 2;
           bar.position.set(0, h * 0.6, d / 2 + 0.025);
           itemGroup.add(bar);
@@ -608,12 +699,27 @@ export function buildFurnitureModel(item: IfcFurnitureEntity, options: { translu
   else {
     // Default generic stylish colored furniture box
     const geom = new THREE.BoxGeometry(w, h, d);
-    const mat = new THREE.MeshPhongMaterial({ color: 0x738c73, flatShading: true, transparent: translucentFallback, opacity: translucentFallback ? 0.5 : 1 });
+    const mat = new THREE.MeshPhongMaterial({ color: rawFinishColor ? cabinetColor : 0x738c73, flatShading: true, transparent: translucentFallback, opacity: translucentFallback ? 0.5 : 1 });
     const mesh = new THREE.Mesh(geom, mat);
     mesh.position.y = h / 2;
     mesh.castShadow = mesh.receiveShadow = true;
     itemGroup.add(mesh);
   }
 
+  const { handle, handleColor: chosenColor } = item.geom;
+  if ((handle || chosenColor) && hasHandles(modelId, h)) {
+    const drawn = itemGroup.children.filter(o => o.name === 'handle');
+    drawn.forEach(o => o.removeFromParent());
+    const kind = handle ?? (drawn.length ? 'bar' : 'none');
+    const spots = drawn.length ? drawn.map(o => [o.position.y, o.position.z]) : handleHeights(modelId).map(at => [h * at, d / 2 + 0.025]);
+    if (kind !== 'none') for (const [y, z] of spots) {
+      const mesh = new THREE.Mesh(kind === 'knob' ? new THREE.SphereGeometry(0.016, 16, 12) : new THREE.CylinderGeometry(0.008, 0.008, w * 0.55),
+        new THREE.MeshPhongMaterial({ color: chosenColor ? hexToNum(chosenColor) : handleColor, specular: 0xffffff, shininess: 90 }));
+      mesh.name = 'handle';
+      if (kind === 'bar') mesh.rotation.z = Math.PI / 2;
+      mesh.position.set(0, y, z);
+      itemGroup.add(mesh);
+    }
+  }
   return itemGroup;
 }

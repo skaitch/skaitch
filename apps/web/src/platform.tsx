@@ -41,7 +41,6 @@ function useWebAssistant(context: AssistantContext) {
     ...context,
     uid: accountId,
     alwaysValidate: ai.mcpAlwaysValidate ?? false,
-    setAlwaysValidate: value => setAi(previous => ({ ...previous, mcpAlwaysValidate: value })),
   }, ai.mcpEnabled && mcpSettingsReady);
 }
 

@@ -39,7 +39,7 @@ function Tile({ def, selected, onSelect, onDelete, lang }: {
       >
         <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ display: 'block' }}>
           <rect x={0} y={0} width={W} height={H} fill="var(--bg)" rx={3} />
-          <g transform={`translate(0,${H / 2 - 1})`}>{renderElementSvg(def.iconKey, W, H)}</g>
+          <g transform={def.type === 'Furniture' ? undefined : `translate(0,${H / 2 - 1})`}>{renderElementSvg(def.iconKey, W, H)}</g>
         </svg>
         <span style={{ fontSize: 9.5, fontFamily: 'var(--font-mono)', color: selected ? 'var(--accent)' : 'var(--ink)', textAlign: 'center', fontWeight: selected ? 600 : 400, maxWidth: 76, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', lineHeight: 1.2 }}>{label}</span>
         <span style={{ fontSize: 9, color: 'var(--ink-4)', fontFamily: 'var(--font-mono)' }}>{dim}</span>
@@ -189,6 +189,7 @@ interface Props {
 
 export const LEROY_MERLIN_CATEGORIES = [
   { id: 'Cuisine', labelFr: 'Cuisine', labelEn: 'Kitchen', icon: 'kitchen' },
+  { id: 'Équipements', labelFr: 'Équipements', labelEn: 'Equipment', icon: 'appliances' },
   { id: 'Salle de bain', labelFr: 'Salle de bain', labelEn: 'Bathroom', icon: 'bathroom' },
   { id: 'Chambre', labelFr: 'Chambre', labelEn: 'Bedroom', icon: 'bedroom' },
   { id: 'Dressing', labelFr: 'Dressing', labelEn: 'Dressing', icon: 'wardrobe' },

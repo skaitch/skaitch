@@ -1,4 +1,4 @@
-import type { IfcEntity, ItemsMap } from '../types/ifc.js';
+import type { IfcEntity, ItemsMap, IfcFurnitureEntity } from '../types/ifc.js';
 
 // Polygon area (shoelace)
 export function polyArea(pts: [number, number][]): number {
@@ -99,3 +99,16 @@ export const AS_IFC = {
     return ids.map((id) => items[id]).filter(Boolean) as IfcEntity[];
   },
 };
+
+/** Room of its storey a piece of furniture stands in: the one that holds most of its footprint. */
+export function roomOfFurniture(items: ItemsMap, item: IfcFurnitureEntity): string | null {
+  const { x, y, w, d, rotation = 0 } = item.geom, c = Math.cos(rotation), s = Math.sin(rotation), at = [-0.4, -0.2, 0, 0.2, 0.4];
+  const points = at.flatMap(i => at.map((j): [number, number] => [x + w / 2 + i * w * c - j * d * s, y + d / 2 + i * w * s + j * d * c]));
+  let best: string | null = null, most = 0;
+  for (const room of Object.values(items)) {
+    if (room.type !== 'Room' || room.parentId !== item.parentId) continue;
+    const held = points.filter(p => pointInPoly(p, room.geom.polygon)).length;
+    if (held > most) [best, most] = [room.id, held];
+  }
+  return best;
+}

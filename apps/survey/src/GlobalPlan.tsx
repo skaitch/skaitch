@@ -1,11 +1,11 @@
 import { Crosshair, Move, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import type { Survey } from '@skaitch/core/survey/surveyFile';
-import { roomLabelPoint } from '@skaitch/core/survey/surveyFile';
+import { openGroups, roomArea, roomLabelPoint } from '@skaitch/core/survey/surveyFile';
 import { globalPlan } from '@skaitch/core/survey/globalPlan';
 import { placeRooms, type PlacementStatus, type SuggestedCote } from '@skaitch/core/survey/placement';
 import { getLengthUnit } from '@skaitch/ui/components/survey/lengthUnit';
-import { lengthPlaceholder, parseLength, unitLabel } from '@skaitch/core/survey/units';
+import { formatArea, lengthPlaceholder, parseLength, unitLabel } from '@skaitch/core/survey/units';
 import { replaceRooms, setLinkOffset, setReferenceRoom, setWallThickness } from '@skaitch/core/survey/edit';
 import { surveyLanguage } from '@skaitch/core/survey/lang';
 import SurveyFurnitureFootprint from '@skaitch/ui/components/survey/SurveyFurnitureFootprint';
@@ -20,6 +20,7 @@ interface Props {
 }
 
 const W = 400, H = 480;
+const area = (m2: number) => formatArea(m2, getLengthUnit());
 const num = (v: string) => parseLength(v, getLengthUnit());
 
 /**
@@ -74,13 +75,19 @@ export default function GlobalPlan({ survey, selectedRoomId, onOpenRoom, onEdit,
               <g key={room.id} data-global-room={room.id} data-placement={where.status} onClick={() => onOpenRoom(room.id)} role="button" aria-label={room.name}>
                 <polygon points={p.map(q => q.join(',')).join(' ')} fillOpacity={0.9}
                   fill={sel ? '#d4d4d4' : !placed ? '#fff7e8' : k % 2 ? '#e4edfb' : '#f4e9d8'}
-                  stroke={placed ? '#545454' : '#df9043'} strokeWidth={3.2} strokeLinejoin="round" strokeDasharray={placed ? undefined : '7 5'} />
+                  stroke="none" />
+                {room.walls.map(w => {
+                  const [a, b] = [p[w.from], p[w.to]];
+                  return <line key={`side-${w.id}`} data-open-side={w.open ? w.id : undefined} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={placed ? '#545454' : '#df9043'}
+                    strokeWidth={w.open ? 1.2 : 3.2} strokeLinecap={w.open ? 'butt' : 'round'} strokeDasharray={w.open ? '4 5' : placed ? undefined : '7 5'} />;
+                })}
                 {room.furniture?.map(f => <SurveyFurnitureFootprint key={f.id} furniture={f} at={to(f.center)} scale={scale} color="#545454" lang={surveyLanguage()} />)}
                 {room.walls.filter(w => flagged.has(w.id)).map(w => {
                   const [a, b] = [to(room.polygon[w.from]), to(room.polygon[w.to])];
                   return <line key={w.id} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#df9043" strokeWidth={6} strokeLinecap="round" />;
                 })}
                 <text x={lx} y={ly - 4} fontSize={13} fontWeight={800} fill="#404040" textAnchor="middle">{room.name}</text>
+                <text x={lx} y={ly + 25} fontSize={10} fill="#8c8c8c" textAnchor="middle">{area(roomArea(room))}</text>
                 <text x={lx} y={ly + 12} fontSize={10} fill={placed ? '#8c8c8c' : '#9d7843'} textAnchor="middle">
                   {where.toReplace ? `${statusLabel[where.status]} · ${tr('à replacer', 'to replace')}` : statusLabel[where.status]}
                 </text>
@@ -96,6 +103,8 @@ export default function GlobalPlan({ survey, selectedRoomId, onOpenRoom, onEdit,
         </svg>
       </div>
       <div className="global-panel">
+        {/* Rooms open to each other keep their own area; their total is only shown. */}
+        {openGroups(level).map(g => <div key={g.rooms[0].id} className="global-summary" data-open-group>{g.rooms.map(r => r.name.trim()).join(' + ')} : {area(g.area_m2)}</div>)}
         <div className="global-actions">
           {/* Each room is placed against the room it is linked to, from the shared wall's offset and thickness. */}
           {toReplace.map(p => {

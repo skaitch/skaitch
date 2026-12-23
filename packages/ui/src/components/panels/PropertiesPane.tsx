@@ -1,3 +1,4 @@
+import StoreyMedia from '../survey/StoreyMedia';
 import PlanImageUpload, { vectorOriginSources } from './PlanImageUpload';
 import VectorPlanSettings from './VectorPlanSettings';
 import StairOpeningEditor from './StairOpeningEditor';
@@ -5,29 +6,32 @@ import { buildStair, STAIR_FORMS, stairFlightDimensions, stairBaseCount, stairLa
 import { wallRoofProfile } from '@skaitch/core/lib/wallRoof';
 import { openingSwing } from '@skaitch/core/lib/openingOrientation';
 import { makeT } from '@skaitch/core/data/i18n';
-import { useState } from 'react';
-import type { ItemsMap, IfcEntity } from '@skaitch/core/types/ifc';
+import { useEffect, useRef, useState } from 'react';
+import { hasFronts, hasHandles } from '@skaitch/core/geometry/furniture3d';
+import type { FurnitureGeom, FurnitureHandle, IfcFurnitureEntity, ItemsMap, IfcEntity } from '@skaitch/core/types/ifc';
 import type {
   IfcWallEntity, IfcDoorEntity, IfcWindowEntity,
   IfcSpaceEntity, IfcStoreyEntity,
 } from '@skaitch/core/types/ifc';
-import { polyArea, polyPerimeter, wallLength } from '@skaitch/core/data/query';
+import { polyArea, polyPerimeter, roomOfFurniture, wallLength } from '@skaitch/core/data/query';
 import { guid } from '@skaitch/core/data/starter';
 import { formatArea, formatDims, formatLength, formatVolume, itemDimensions, shortName } from '../../lib/format';
 import { buildRoof, roofEdges, roofPredefinedType, ROOF_TYPES, type RoofType } from '@skaitch/core/lib/roofGeometry';
 import type { ElementDef } from '@skaitch/core/data/elementCatalogue';
 import { renderElementSvg } from '../../data/elementSvg';
 import SurveyTab from '../survey/SurveyTab';
-import { photosForElement, reconstructStorey, surveyReliability } from '@skaitch/core/survey/reconstruct';
+import RoomCaptures from '../survey/RoomCaptures';
+import { surveyRefOf, photosForElement, reconstructStorey, surveyReliability } from '@skaitch/core/survey/reconstruct';
 import { RELIABILITY_COLORS, reliabilityLabel } from '@skaitch/core/survey/reliability';
 import SurveyPhotoViewer from './SurveyPhotoViewer';
-import { applyAssociation, proposeAssociation } from '@skaitch/core/survey/association';
+import { applyAssociation, proposeAssociation, withoutPhotos } from '@skaitch/core/survey/association';
 import { translateStorey, storeyAlignmentOffset, defaultAlignmentReference, type AlignmentAnchor } from '@skaitch/core/lib/translateStorey';
 import { markGeomEdit } from '@skaitch/core/lib/geomEdit';
 import { chimneyGeom, chimneyHeightThroughRoof, columnGeom, type StructuralInput } from '@skaitch/core/lib/structuralElements';
 
 interface Props {
   surveyInbox?: import('../../platform').SurveyInbox;
+  projectId?: string | null;
   items: ItemsMap;
   selection: string[];
   updateItem: (id: string, patch: Partial<IfcEntity> | ((prev: IfcEntity) => Partial<IfcEntity>)) => void;
@@ -50,13 +54,13 @@ const IFC_NAMES: Record<string, string> = {
   Project: 'IfcProject', Building: 'IfcBuilding', Storey: 'IfcBuildingStorey',
   Room: 'IfcSpace', Wall: 'IfcWall', Door: 'IfcDoor',
   Window: 'IfcWindow', Furniture: 'IfcFurnishingElement', Dimension: 'IfcAnnotation', Slab: 'IfcSlab', Roof: 'IfcRoof',
-  GenericElement: 'IfcBuildingElementProxy', Technical: 'IfcDistributionElement',
+  GenericElement: 'IfcBuildingElementProxy', Technical: 'IfcDistributionElement', VirtualElement: 'IfcVirtualElement',
 };
 
 const TYPE_COLOR: Record<string, string> = {
   Wall: 'var(--c-wall)', Door: 'var(--c-door)', Window: 'var(--c-window)',
   Room: 'var(--c-room)', Furniture: 'var(--c-furniture)', Dimension: 'var(--accent)', Slab: 'var(--ink-3)', Roof: 'oklch(0.55 0.09 30)',
-  Storey: 'var(--ink-3)', Building: 'var(--ink-3)', Project: 'var(--ink-3)', GenericElement: '#7f9fbd', Technical: '#f59e0b',
+  Storey: 'var(--ink-3)', Building: 'var(--ink-3)', Project: 'var(--ink-3)', GenericElement: '#7f9fbd', Technical: '#f59e0b', VirtualElement: 'var(--ink-3)',
 };
 
 const ROOM_FUNCTIONS: [string, string][] = [
@@ -138,10 +142,146 @@ function SurveyReliabilityRow({ item, lang }: { item: IfcEntity; lang: string })
   );
 }
 
+/** Finishes of the fronts of kitchen units. */
+const cabinetPresets: { id: string; label: string; hex: string }[] = [
+  { id: 'blanc-brillant',   label: 'Glossy white',  hex: '#f5f5f5' },
+  { id: 'blanc-mat',        label: 'Matte white',       hex: '#ececec' },
+  { id: 'gris-anthracite',  label: 'Anthracite grey', hex: '#3a3a3a' },
+  { id: 'gris-clair',       label: 'Light grey',      hex: '#b8b8b8' },
+  { id: 'chene-naturel',    label: 'Natural oak',   hex: '#c8a06e' },
+  { id: 'noyer',            label: 'Walnut',           hex: '#6b3a2a' },
+  { id: 'bleu-nuit',        label: 'Midnight blue',       hex: '#1e3a5f' },
+  { id: 'vert-sauge',       label: 'Sage green',      hex: '#7e9e7e' },
+  { id: 'noir-mat',         label: 'Matte black',        hex: '#1a1a1a' },
+  { id: 'beton-cire',       label: 'Polished concrete',      hex: '#8a8a80' },
+  { id: 'rouge-bordeaux',   label: 'Burgundy',        hex: '#7b2040' },
+  { id: 'creme',            label: 'Cream',           hex: '#f0e8d8' },
+];
+
+/** Changes several pieces in one step, to be undone at once. */
+const withGeom = (items: ItemsMap, units: IfcFurnitureEntity[], change: object): ItemsMap =>
+  ({ ...items, ...Object.fromEntries(units.map(o => [o.id, { ...o, geom: markGeomEdit({ ...o.geom, ...change } as IfcFurnitureEntity['geom'], Object.keys(change)) }])) });
+
+/** Fronts and handles of the kitchen units among several selected elements. */
+function SelectedUnits({ items, selected, lang, replaceItems }: { items: ItemsMap; selected: IfcEntity[]; lang: string; replaceItems: NonNullable<Props['replaceItems']> }) {
+  const tr = (fr: string, en: string) => lang === 'fr' ? fr : en;
+  const fronts = selected.filter((o): o is IfcFurnitureEntity => o.type === 'Furniture' && hasFronts(o.model ?? '', o.geom.h)), handled = fronts.filter(o => hasHandles(o.model, o.geom.h));
+  if (!fronts.length) return null;
+  const colours = new Set(fronts.map(o => (o.geom as { furnitureColor?: string }).furnitureColor)), colour = colours.size === 1 ? [...colours][0] : undefined;
+  const kinds = new Set(handled.map(o => o.geom.handle)), shades = new Set(handled.map(o => o.geom.handleColor));
+  const title = (label: string, n: number) => <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>{label} ({n})</div>;
+  const paint = (furnitureColor: string, furnitureFinish: string) => replaceItems(withGeom(items, fronts, { furnitureColor, furnitureFinish }));
+  return (
+    <Section title={makeT(lang)('Materials & Colors')}>
+      <div style={{ gridColumn: '1 / -1', marginBottom: 8 }} role="group" aria-label={tr('Façades de la sélection', 'Fronts of the selection')}>
+        {title(makeT(lang)('Cabinet doors'), fronts.length)}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 4 }}>
+          {cabinetPresets.map(f => (
+            <button key={f.id} title={makeT(lang)(f.label)} aria-pressed={colour === f.hex} onClick={() => paint(f.hex, f.id)}
+              style={{ width: '100%', aspectRatio: '1', borderRadius: 5, border: colour === f.hex ? '2.5px solid var(--accent)' : '1.5px solid var(--border)', background: f.hex, cursor: 'pointer' }} />
+          ))}
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, fontSize: 10, color: 'var(--ink-3)' }}>
+          {makeT(lang)('Custom')}
+          <ColourInput key={colour} label={makeT(lang)('Custom')} value={colour || '#f5f5f5'} onPick={hex => paint(hex, 'custom')} />
+          {colours.size > 1 && tr('Couleurs différentes', 'Different colours')}
+        </div>
+      </div>
+      {handled.length > 0 && <div style={{ gridColumn: '1 / -1' }} role="group" aria-label={tr('Poignées de la sélection', 'Handles of the selection')}>
+        {title(tr('Poignées', 'Handles'), handled.length)}
+        <HandleChoice lang={lang} handle={kinds.size === 1 ? [...kinds][0] : null} colour={shades.size === 1 ? [...shades][0] : undefined} onChange={change => replaceItems(withGeom(items, handled, change))} />
+      </div>}
+    </Section>
+  );
+}
+
+/** Reports the colour once chosen, not each one the pointer crosses. */
+function ColourInput({ value, onPick, label }: { value: string; onPick: (hex: string) => void; label: string }) {
+  const field = useRef<HTMLInputElement>(null), pick = useRef(onPick);
+  pick.current = onPick;
+  useEffect(() => {
+    const input = field.current!, done = () => pick.current(input.value);
+    input.addEventListener('change', done);
+    return () => input.removeEventListener('change', done);
+  }, []);
+  return <input ref={field} type="color" aria-label={label} defaultValue={value} style={{ width: 28, height: 20, border: '1px solid var(--border)', borderRadius: 3, cursor: 'pointer', padding: 1 }} />;
+}
+
+/** Kind and colour of handles; `handle` is null when the units differ. */
+function HandleChoice({ lang, handle, colour, onChange }: { lang: string; handle: FurnitureHandle | undefined | null; colour?: string; onChange: (change: { handle?: FurnitureHandle; handleColor?: string }) => void }) {
+  const tr = (fr: string, en: string) => lang === 'fr' ? fr : en;
+  const kinds: [FurnitureHandle | undefined, string][] = [[undefined, tr('Du modèle', 'As modelled')], ['none', tr('Sans', 'None')], ['bar', tr('Barre', 'Bar')], ['knob', tr('Bouton', 'Knob')]];
+  return <>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
+      {kinds.map(([kind, label]) => (
+        <button key={label} aria-pressed={handle === kind} onClick={() => onChange(kind ? { handle: kind } : { handle: undefined, handleColor: undefined })}
+          style={{
+            padding: '4px 2px', fontSize: 9.5, borderRadius: 5, cursor: 'pointer', color: handle === kind ? 'var(--accent)' : 'var(--ink)',
+            border: handle === kind ? '2px solid var(--accent)' : '1px solid var(--border)', background: 'var(--panel)',
+          }}>{label}</button>
+      ))}
+    </div>
+    {(handle === 'bar' || handle === 'knob') && <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, fontSize: 10, color: 'var(--ink-3)' }}>
+      {tr('Couleur', 'Colour')}
+      <ColourInput key={colour} label={tr('Couleur des poignées', 'Colour of the handles')} value={colour || '#444444'} onPick={handleColor => onChange({ handleColor })} />
+    </div>}
+  </>;
+}
+
+/** Gives settings of a kitchen unit to the others of its room, in one step, to be undone at once. */
+function ApplyToRoom({ items, item, lang, replaceItems, suits, keys }: { items: ItemsMap; item: IfcFurnitureEntity; lang: string; suits: (model: string, height: number) => boolean; keys: ('furnitureColor' | 'furnitureFinish' | 'handle' | 'handleColor')[] } & Pick<Props, 'replaceItems'>) {
+  const given = (o: IfcFurnitureEntity) => Object.fromEntries(keys.map(key => [key, (o.geom as FurnitureGeom & { furnitureColor?: string; furnitureFinish?: string })[key] || undefined]));
+  const wanted = given(item), room = roomOfFurniture(items, item);
+  const others = room === null ? [] : Object.values(items).filter((o): o is IfcFurnitureEntity => o.type === 'Furniture' && o.id !== item.id && o.parentId === item.parentId
+    && suits(o.model ?? '', o.geom.h) && keys.some(key => given(o)[key] !== wanted[key]) && roomOfFurniture(items, o) === room);
+  if (!others.length || !replaceItems) return null;
+  return (
+    <button className="btn ghost" style={{ marginTop: 6 }} title={others.map(o => shortName(o, lang)).join(', ')}
+      onClick={() => replaceItems(withGeom(items, others, wanted))}>
+      {lang === 'fr' ? `Appliquer aux autres meubles de cuisine de la pièce (${others.length})` : `Apply to the other kitchen units of the room (${others.length})`}
+    </button>
+  );
+}
+
+/** Handles of a kitchen unit. */
+function HandleSettings({ items, item, lang, replaceItems }: { items: ItemsMap; item: IfcFurnitureEntity; lang: string; replaceItems: NonNullable<Props['replaceItems']> }) {
+  const title = lang === 'fr' ? 'Poignées' : 'Handles';
+  return (
+    <div style={{ marginBottom: 8 }} role="group" aria-label={title}>
+      <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>{title}</div>
+      <HandleChoice lang={lang} handle={item.geom.handle} colour={item.geom.handleColor} onChange={change => replaceItems(withGeom(items, [item], change))} />
+      <ApplyToRoom items={items} item={item} lang={lang} replaceItems={replaceItems} suits={hasHandles} keys={['handle', 'handleColor']} />
+    </div>
+  );
+}
+
+function RoomFilm({ items, id, lang, inbox, onDelete }: {
+  items: ItemsMap; id: string; lang: string; onDelete: (storeyId: string, sessionId: string) => void; inbox?: import('../../platform').SurveyInbox;
+}) {
+  const item = items[id];
+  if (item?.type !== 'Room' || !item.parentId) return null;
+  const storey = items[item.parentId];
+  const survey = storey?.type === 'Storey' ? storey.survey : undefined;
+  const ref = surveyRefOf(item);
+  if (!survey || !ref || ref.surveyId !== survey.surveyId) return null;
+  const room = survey.level.rooms.find(r => r.id === ref.roomId);
+  if (!room?.capture?.sessions.length) return null;
+  const tr = (fr: string, en: string) => lang === 'fr' ? fr : en;
+  return (
+    <Section title={tr('Pièce filmée', 'Filmed room')}>
+      <div style={{ gridColumn: '1 / -1' }}>
+        {inbox?.captureFile
+          ? <RoomCaptures inbox={inbox} survey={survey} roomId={room.id} tr={tr} onDeleteFilm={session => onDelete(storey.id, session)} />
+          : tr('Images du film indisponibles sur cet appareil.', 'Filmed images unavailable on this device.')}
+      </div>
+    </Section>
+  );
+}
+
 /** Photos of the surveyed surfaces this element was reconstructed from (spec F-30). */
-function SurveyPhotos({ items, id, lang }: { items: ItemsMap; id: string; lang: string }) {
+function SurveyPhotos({ items, id, lang, onDelete }: { items: ItemsMap; id: string; lang: string; onDelete: (storeyId: string, photoId: string) => void }) {
   const [big, setBig] = useState<string | null>(null);
-  const photos = photosForElement(items, id);
+  const photos = photosForElement(items, id, items[id]?.type === 'Room' ? 'roomGallery' : 'element');
   if (!photos.length) return null;
   const tr = (fr: string, en: string) => (lang === 'fr' ? fr : en);
   const where = (s: string) => (s === 'floor' ? tr('Sol', 'Floor') : s === 'ceiling' ? tr('Plafond', 'Ceiling') : tr('Mur', 'Wall'));
@@ -157,7 +297,7 @@ function SurveyPhotos({ items, id, lang }: { items: ItemsMap; id: string; lang: 
       </div>
       {(() => {
         const shown = photos.find(p => p.id === big);
-        return shown && <SurveyPhotoViewer photo={shown} title={`${shown.roomName} — ${where(shown.surface)}`} lang={lang} onClose={() => setBig(null)} />;
+        return shown && <SurveyPhotoViewer photo={shown} title={`${shown.roomName} — ${where(shown.surface)}`} lang={lang} onClose={() => setBig(null)} onDelete={() => onDelete(items[id].parentId!, shown.id)} />;
       })()}
     </Section>
   );
@@ -357,7 +497,7 @@ function PRow({ k, v }: { k: string; v: string | number | boolean }) {
 
 // ── Main component ─────────────────────────────────────────────────────────────
 export default function PropertiesPane({
-  items, selection, updateItem, addItem, deleteItems, tool, setTool, pickingNorth, onPickNorth, t, lang, openSettings, onCollapse, fullCatalogue = [], replaceItems, surveyInbox,
+  items, selection, updateItem, addItem, deleteItems, tool, setTool, pickingNorth, onPickNorth, t, lang, openSettings, onCollapse, fullCatalogue = [], replaceItems, surveyInbox, projectId,
 }: Props) {
   const [catalogueOpen, setCatalogueOpen] = useState(false);
   const [lastItemId, setLastItemId] = useState<string | null>(null);
@@ -419,6 +559,7 @@ export default function PropertiesPane({
           <div className="type"><span className="swatch" style={{ background: 'var(--ink)' }} />{selection.length} {t('selected')}</div>
         </div>
         <div className="props-body">
+          {replaceItems && <SelectedUnits items={items} selected={sels} lang={lang} replaceItems={replaceItems} />}
           <div className="section">
             <div className="section-head"><h4>{makeT(lang)("Selection")}</h4></div>
             <div style={{ padding: '4px 12px 12px', display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -492,6 +633,10 @@ export default function PropertiesPane({
   ));
 
   // Deep path updater
+  const deleteSurveyPhoto = (storeyId: string, photoId: string) => updateItem(storeyId, prev => {
+    const survey = (prev as IfcStoreyEntity).survey;
+    return survey ? { survey: withoutPhotos(survey, [photoId]) } as Partial<IfcEntity> : {};
+  });
   const upd = (path: string, val: unknown) => {
     updateItem(it.id, (prevItem) => {
       const parts = path.split('.');
@@ -677,7 +822,8 @@ export default function PropertiesPane({
 
       <div className="props-body" key={it.id}>
         <SurveyReliabilityRow item={it} lang={lang} />
-        <SurveyPhotos items={items} id={it.id} lang={lang} />
+        <SurveyPhotos items={items} id={it.id} lang={lang} onDelete={deleteSurveyPhoto} />
+        <RoomFilm items={items} id={it.id} lang={lang} inbox={surveyInbox} onDelete={deleteSurveyPhoto} />
 
         {/* ── WALL ──────────────────────────────────────────────────────────── */}
         {it.type === 'Wall' && g && (
@@ -1338,6 +1484,7 @@ export default function PropertiesPane({
               </div>
             </Row>
             <Row label={t('height')}><Num value={g.h} onChange={(v) => upd('geom.h', v)} /></Row>
+            <Row label={lang === 'fr' ? 'Hauteur du sol' : 'Height above floor'}><Num value={g.elevation ?? 0} onChange={(v) => upd('geom.elevation', Math.max(0, v))} /></Row>
             <Row label={t('rotation')}>
               <input className="mono" type="number" step="15"
                 value={Math.round(g.rotation * 180 / Math.PI)}
@@ -1349,26 +1496,12 @@ export default function PropertiesPane({
           </Section>
         )}
         {it.type === 'Furniture' && g && (() => {
-          const isCuisine = (it as any).category === 'Cuisine' || ((it as any).model || '').startsWith('cuisine-');
+          const model = it.model ?? '';
+          const isWorktop = model.startsWith('cuisine-plan-travail');
+          const isCuisine = !model.startsWith('cuisine-hotte') && (it.category === 'Cuisine' || model.startsWith('cuisine-'));
           const finish: string = g.furnitureFinish || '';
           const color: string = g.furnitureColor || '';
           const worktopFinish: string = g.worktopFinish || '';
-
-          // Kitchen cabinet finish presets
-          const cabinetPresets: { id: string; label: string; hex: string }[] = [
-            { id: 'blanc-brillant',   label: 'Glossy white',  hex: '#f5f5f5' },
-            { id: 'blanc-mat',        label: 'Matte white',       hex: '#ececec' },
-            { id: 'gris-anthracite',  label: 'Anthracite grey', hex: '#3a3a3a' },
-            { id: 'gris-clair',       label: 'Light grey',      hex: '#b8b8b8' },
-            { id: 'chene-naturel',    label: 'Natural oak',   hex: '#c8a06e' },
-            { id: 'noyer',            label: 'Walnut',           hex: '#6b3a2a' },
-            { id: 'bleu-nuit',        label: 'Midnight blue',       hex: '#1e3a5f' },
-            { id: 'vert-sauge',       label: 'Sage green',      hex: '#7e9e7e' },
-            { id: 'noir-mat',         label: 'Matte black',        hex: '#1a1a1a' },
-            { id: 'beton-cire',       label: 'Polished concrete',      hex: '#8a8a80' },
-            { id: 'rouge-bordeaux',   label: 'Burgundy',        hex: '#7b2040' },
-            { id: 'creme',            label: 'Cream',           hex: '#f0e8d8' },
-          ];
 
           // Worktop presets (only shown for kitchen category)
           const worktopPresets: { id: string; label: string; hex: string }[] = [
@@ -1399,7 +1532,7 @@ export default function PropertiesPane({
           return (
             <Section title={makeT(lang)("Materials & Colors")}>
               {/* Cabinet / Body finish */}
-              <div style={{ marginBottom: 8 }}>
+              {!isWorktop && <div style={{ marginBottom: 8 }}>
                 <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>
                   {isCuisine ? (makeT(lang)("Cabinet doors")) : (makeT(lang)("Finish"))}
                 </div>
@@ -1429,7 +1562,10 @@ export default function PropertiesPane({
                   />
                   <span style={{ fontSize: 9, fontFamily: 'var(--font-mono)', color: 'var(--ink-4)' }}>{color || '#f5f5f5'}</span>
                 </div>
-              </div>
+                {hasFronts(model, g.h) && <ApplyToRoom items={items} item={it as IfcFurnitureEntity} lang={lang} replaceItems={replaceItems} suits={hasFronts} keys={['furnitureColor', 'furnitureFinish']} />}
+              </div>}
+
+              {hasHandles(model, g.h) && replaceItems && <HandleSettings items={items} item={it as IfcFurnitureEntity} lang={lang} replaceItems={replaceItems} />}
 
               {/* Worktop finish — cuisine only */}
               {isCuisine && (
@@ -1669,6 +1805,16 @@ export default function PropertiesPane({
           </Section>
         )}
 
+        {/* ── OPEN SIDE (IfcVirtualElement): laid on the side of its rooms, so nothing to type ── */}
+        {it.type === 'VirtualElement' && (
+          <Section title={t('geometry')} badge={formatDims([Math.hypot(it.geom.x2 - it.geom.x1, it.geom.y2 - it.geom.y1), it.geom.height])}>
+            <Row label={makeT(lang)("Length")}><ReadOnly value={formatLength(Math.hypot(it.geom.x2 - it.geom.x1, it.geom.y2 - it.geom.y1))} /></Row>
+            <Row label={makeT(lang)("Height")}><ReadOnly value={formatLength(it.geom.height)} /></Row>
+            <Row label={makeT(lang)("Rooms")}><ReadOnly value={it.boundedSpaces.map(id => items[id]?.name).filter(Boolean).join(' / ') || '—'} /></Row>
+            <p style={{ gridColumn: '1 / -1', margin: '4px 0 0', fontSize: 11, color: 'var(--ink-3)' }}>{makeT(lang)("Open side of a room: there is no wall here, and nothing to show in 3D.")}</p>
+          </Section>
+        )}
+
         {/* ── DIMENSION ─────────────────────────────────────────────────────── */}
         {it.type === 'Dimension' && g && (() => {
           const currentLength = Math.hypot(g.x2 - g.x1, g.y2 - g.y1);
@@ -1710,7 +1856,8 @@ export default function PropertiesPane({
         {/* ── STOREY ────────────────────────────────────────────────────────── */}
         {it.type === 'Storey' && g && (
           <StoreyTabs lang={lang} survey={
-            <SurveyTab inbox={surveyInbox} survey={(it as IfcStoreyEntity).survey} lang={lang} onChange={(v) => upd('survey', v)}
+            <SurveyTab inbox={surveyInbox}
+              survey={(it as IfcStoreyEntity).survey} lang={lang} onChange={(v) => upd('survey', v)}
               onReconstruct={replaceItems ? (resolutions) => {
                 const r = reconstructStorey(items, it.id, Date.now(), resolutions);
                 if (!r.conflicts.length) replaceItems(r.items);
@@ -1796,6 +1943,11 @@ export default function PropertiesPane({
                 </>
               )}
             </Section>
+            {it.survey && (Object.keys(it.survey.photos ?? {}).length > 0 || it.survey.level.rooms.some(r => r.capture?.sessions.length)) && (
+              <Section title={lang === 'fr' ? 'Médias du relevé' : 'Survey media'}>
+                <StoreyMedia survey={it.survey} inbox={surveyInbox} projectId={projectId} lang={lang} onDeletePhoto={photo => deleteSurveyPhoto(it.id, photo)} />
+              </Section>
+            )}
           </StoreyTabs>
         )}
 
@@ -1939,7 +2091,7 @@ export default function PropertiesPane({
             <h4>{t('psets')}</h4>
             <span className="badge">
               {it.type === 'Wall' ? 'Pset_WallCommon' : it.type === 'Room' ? 'Pset_SpaceCommon'
-               : it.type === 'Door' ? 'Pset_DoorCommon' : it.type === 'Window' ? 'Pset_WindowCommon' : 'Pset_Common'}
+               : it.type === 'Door' ? 'Pset_DoorCommon' : it.type === 'Window' ? 'Pset_WindowCommon' : it.type === 'VirtualElement' ? 'IfcRelSpaceBoundary' : 'Pset_Common'}
             </span>
           </summary>
           <div className="psets">
@@ -1978,6 +2130,7 @@ export default function PropertiesPane({
                 <PRow k="Reference" v={it.geom.shape === 'circle' ? `Ø${Math.round(it.geom.w * 1000)}` : `${Math.round(it.geom.w * 1000)}x${Math.round(it.geom.d * 1000)}`} />
                 <PRow k="LoadBearing" v="TRUE" />
               </>)}
+              {it.type === 'VirtualElement' && it.boundedSpaces.map(id => <PRow key={id} k={items[id]?.name ?? id} v="VIRTUAL" />)}
               {it.type === 'Chimney' && <PRow k="Reference" v={({ fireplace: 'Fireplace', stove: 'Stove', flue: 'Flue' } as const)[it.kind]} />}
               {it.type === 'Technical' && (<>
                 <PRow k="Category"  v={(it as any).category} />

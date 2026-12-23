@@ -10,5 +10,6 @@ Amends ADR 0008. A wall face keeps a list of face links instead of a single one:
 ## Consequences
 
 - Reconstruction still produces one BIM wall per long face, with a single thickness, even when the partitions behind it differ; each link keeps its own thickness for placement, and a thickness measured on one partition is not copied over another one measured differently.
+- Faces nobody linked, in rooms placed together, are treated as linked at reconstruction when they face each other closer than their wall thickness: they would otherwise give two overlapping walls. The survey itself is not changed.
 - Linked faces drawn further apart than a wall are not merged at reconstruction: each keeps its own wall until the room is placed.
 - Linking a room that is not moved (resolved by its measurements, or frozen) no longer requires its face to be drawn within reach: the link is recorded and the global plan places the room.

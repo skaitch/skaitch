@@ -42,6 +42,12 @@ interface SkaitchDesktopBridge {
     list(): Promise<ReceivedSurvey[]>;
     /** One stored piece of a received file, base64-encoded. */
     readChunk(id: string, index: number): Promise<string>;
+    /** Survey file of a revision sent file by file, base64-encoded. */
+    readRevision(id: string): Promise<string>;
+    /** File of a room capture, base64-encoded, or null when it is not on this computer. */
+    readCaptureFile(surveyId: string, path: string): Promise<string | null>;
+    removeCaptureImage(surveyId: string, path: string): Promise<void>;
+    removeCapture(surveyId: string, sessionId: string): Promise<void>;
     remove(id: string): Promise<void>;
     keys(): Promise<SurveyPairingKey[]>;
     createKey(name: string): Promise<SurveyPairingKey>;
@@ -52,7 +58,7 @@ interface SkaitchDesktopBridge {
     status(): Promise<DesktopMcpStatus>;
     stop(): Promise<void>;
     reply(id: string, outcome: { result: unknown } | { error: string }): Promise<void>;
-    onCall(listener: (call: { id: string; name: string; args: Record<string, unknown>; expiresAt: number }) => void): () => void;
+    onCall(listener: (call: { id: string; name: string; args: Record<string, unknown>; expiresAt: number; remote?: boolean }) => void): () => void;
     onStatus(listener: (status: DesktopMcpStatus) => void): () => void;
   };
 }

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildEmpty } from '@skaitch/core/data/starter';
 import { reconstructStorey, surveyRefOf } from '@skaitch/core/survey/reconstruct';
-import { wallLinks, type StoreySurvey } from '@skaitch/core/survey/surveyFile';
+import { linkedFaces, linkStretch, wallLinks, type StoreySurvey } from '@skaitch/core/survey/surveyFile';
+import { placeRooms } from '@skaitch/core/survey/placement';
 import type { ItemsMap } from '@skaitch/core/types/ifc';
 
 function salon(width = 4, depth = 3, thickness = [0.2, 0.2, 0.2, 0.2]): StoreySurvey {
@@ -184,7 +185,7 @@ describe('opening reconstruction', () => {
   });
 });
 
-import { addAdjacentRoom, addOpening, addRectangleRoom, newSurvey, setWallLength } from '@skaitch/core/survey/edit';
+import { addAdjacentRoom, addOpening, addRectangleRoom, linkFaces, newSurvey, setWallLength } from '@skaitch/core/survey/edit';
 describe('shared wall reconstruction', () => {
   it('builds one wall for a shared pair, keeps the rooms adjacent, and hosts the door once', () => {
     const now = new Date('2026-11-17T10:00:00Z');
@@ -266,5 +267,105 @@ describe('linked faces of unequal length (field survey)', () => {
       return t > -1e-6 && t < 1 + 1e-6 && Math.hypot(g.x1 + dx * t - x, g.y1 + dy * t - y) < 1e-3;
     })());
     expect(ws.filter(g => !onOther(g.x1, g.y1, g) || !onOther(g.x2, g.y2, g))).toEqual([]);
+  });
+});
+
+describe('faces side by side along a corridor (field survey)', () => {
+  // Living room and kitchen on the left, corridor on the right: the corridor starts 0.35 m before the
+  // kitchen ends and runs on along a bathroom. 5 cm partitions everywhere.
+  const now = new Date('2026-12-22T10:00:00Z');
+  const room = (id: string, x0: number, y0: number, x1: number, y1: number) => ({
+    id, name: id, geometryStatus: 'assumed' as const,
+    polygon: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] as [number, number][],
+    walls: [x1 - x0, y1 - y0, x1 - x0, y1 - y0].map((length_m, i) => ({
+      id: `${id}${i + 1}`, from: i, to: (i + 1) % 4, length_m, source: 'laser' as const, locked: true, thickness_m: 0.05, thicknessStatus: 'measured' as const,
+    })),
+  });
+  const base = () => {
+    const s = newSurvey('M', now);
+    s.levels[0].rooms = [room('kitchen', 0, 0, 3, 3), room('bath', 0, 3.05, 3, 5), room('corridor', 3.05, 2.65, 4, 8), room('bedroom', 0, 5.05, 3, 8)] as any;
+    return s;
+  };
+  const face = (roomId: string, n: number) => ({ roomId, wallId: `${roomId}${n}` });
+  const build = (s: ReturnType<typeof base>) => {
+    const { items, storeyId } = storeyWith({ surveyId: s.id, surveyName: 'M', importedAt: '', level: s.levels[0] });
+    return reconstructStorey(items, storeyId).items;
+  };
+  const linked = () => {
+    let s = linkFaces(base(), face('kitchen', 3), face('bath', 1), now);
+    s = linkFaces(s, face('bath', 3), face('bedroom', 1), now);
+    return linkFaces(s, face('corridor', 4), face('bedroom', 2), now);
+  };
+  /** Stretches of the walls standing on the partition between the corridor and the rooms. */
+  const partition = (items: ItemsMap) => walls(items).map(w => w.geom)
+    .filter(g => Math.abs(g.x1 - 3.025) < 0.01 && Math.abs(g.x2 - 3.025) < 0.01)
+    .map(g => [Math.min(g.y1, g.y2), Math.max(g.y1, g.y2)]).sort((a, b) => a[0] - b[0]);
+
+  it('links a face that starts before the other one, next to a stretch already linked', () => {
+    const s = linkFaces(linked(), face('corridor', 4), face('kitchen', 2), now);
+    expect(wallLinks(s.levels[0].rooms.find(r => r.id === 'corridor')!.walls[3])).toHaveLength(2);
+  });
+
+  it('keeps where staggered faces meet: the plan closes and the next stretch stays free', () => {
+    let s = linkFaces(base(), face('corridor', 4), face('kitchen', 2), now);
+    const corridor = s.levels[0].rooms.find(r => r.id === 'corridor')!;
+    const [lo, hi] = linkStretch(corridor.walls[3], linkedFaces(s.levels[0], corridor.walls[3])[0]);
+    expect(hi - lo).toBeCloseTo(0.35);
+    s = linkFaces(s, face('corridor', 4), face('bath', 2), now);
+    s = linkFaces(s, face('kitchen', 3), face('bath', 1), now);
+    const plan = placeRooms(s.levels[0]);
+    expect(plan.closures).toEqual([]);
+    expect([...plan.rooms.values()].filter(r => r.toReplace)).toEqual([]);
+  });
+
+  it('still refuses a stretch that is already linked', () => {
+    const s = linked();
+    s.levels[0].rooms.push(room('other', 0, 6, 3, 7) as any);
+    expect(() => linkFaces(s, face('corridor', 4), face('other', 2), now)).toThrow(/already linked|déjà lié/);
+  });
+
+  it('merges facing walls nobody linked: no two walls overlap', () => {
+    const stretches = partition(build(linked()));
+    expect(stretches).toHaveLength(2); // the kitchen's wall and the corridor's, end to end
+    expect(stretches[1][0]).toBeCloseTo(stretches[0][1]);
+    expect(stretches[0][0]).toBeCloseTo(-0.025);
+    expect(stretches[1][1]).toBeCloseTo(8.025);
+  });
+
+  it('keeps a hand-modified wall as the one carrying a merged pair, with no new wall over it', () => {
+    const s = linked();
+    const { items, storeyId } = storeyWith({ surveyId: s.id, surveyName: 'M', importedAt: '', level: s.levels[0] });
+    const first = reconstructStorey(items, storeyId).items;
+    const pair = ['kitchen3', 'bath1'];
+    const carrier = walls(first).find(w => pair.includes(w.surveyRef.wallId));
+    // The same wall, carried by the other face and moved by hand, as an earlier rebuild left it.
+    const other = pair.find(id => id !== carrier.surveyRef.wallId)!;
+    const edited = { ...carrier, geom: { ...carrier.geom, y2: carrier.geom.y2 + 0.01 }, surveyRef: { ...carrier.surveyRef, wallId: other, roomId: other.slice(0, -1) } };
+    const model = { ...first, [carrier.id]: edited };
+    const asked = reconstructStorey(model, storeyId);
+    expect(asked.conflicts).toMatchObject([{ id: carrier.id, action: 'update' }]);
+    const kept = reconstructStorey(model, storeyId, Date.now(), { [carrier.id]: 'keep' });
+    expect(kept.created).toEqual([]);
+    expect(walls(kept.items).filter(w => pair.includes(w.surveyRef.wallId)).map(w => w.id)).toEqual([carrier.id]);
+  });
+
+  it('hosts an opening of a merged face on the wall that remains', () => {
+    const s = addOpening(linked(), 'bath', 'bath2', 'door', 1, now).survey;
+    const items = build(s);
+    const door = Object.values(items).find(i => i.type === 'Door') as any;
+    const host = items[door.geom.wallId] as any;
+    expect(host.type).toBe('Wall');
+    const y = host.geom.y1 + (host.geom.y2 - host.geom.y1) * door.geom.t;
+    const o = s.levels[0].rooms.find(r => r.id === 'bath')!.openings![0];
+    expect(y).toBeCloseTo(3.05 + o.offset_m + o.width_m / 2);
+  });
+
+  it('keeps two walls when the rooms are further apart than a wall, or not placed together', () => {
+    const apart = linked();
+    const count = walls(build(apart)).length;
+    const corridor = apart.levels[0].rooms.find(r => r.id === 'corridor')!;
+    corridor.polygon = corridor.polygon.map(([x, y]) => [x + 0.3, y]);
+    expect(walls(build(apart)).length).toBe(count + 1); // the bathroom's wall is its own again
+    expect(walls(build(base()))).toHaveLength(16);
   });
 });

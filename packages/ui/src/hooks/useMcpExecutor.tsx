@@ -5,6 +5,9 @@ import { MCP_MODEL_TOOLS, MCP_READ_TOOLS, type BimOperation, type McpModelRespon
 import type { ItemsMap, IfcDoorEntity, IfcWindowEntity, AiConfig } from '@skaitch/core/types/ifc';
 import type { ElementDef } from '@skaitch/core/data/elementCatalogue';
 import { runCodeMode } from '../lib/codeMode';
+import { grantCaptures, captureRecipient, mayReadCaptures, EXTERNAL_CLIENT } from '../lib/captureConsent';
+import { placePieces, readFilmedSurface } from '../lib/filmedSurface';
+import type { SurveyInbox } from '../platform';
 import { shrinkFloorplanResult } from '../lib/viewport';
 import { ASSISTANT_RENDERER } from '@skaitch/core/ai/providers';
 
@@ -19,6 +22,8 @@ export interface McpExecutorHandlers {
   getView?: () => Record<string, unknown>;
   setView?: (args: Record<string, unknown>) => Promise<Record<string, unknown>>;
   captureView?: () => Promise<Record<string, unknown>>;
+  /** Where the images of filmed rooms are, on hosts that receive them. */
+  surveyInbox?: SurveyInbox;
   items: ItemsMap;
   catalogue: ElementDef[];
   focusStorey: string;
@@ -33,8 +38,9 @@ export interface McpExecutorHandlers {
   setFocusStorey?: (storeyId: string) => void;
   activeProjectId: string | null;
   uid: string | null;
+  validationOverride?: { enabled: boolean; until: number };
+  toggleValidation?: () => void;
   alwaysValidate?: boolean;
-  setAlwaysValidate?: (v: boolean) => void;
   setSelection?: (s: string[]) => void;
   triggerFit?: () => void;
   ai?: AiConfig;
@@ -47,6 +53,9 @@ export interface McpExecutorHandlers {
   /** Fingerprint of the AI settings a pending visualization was approved with. */
   aiPreferences?: (ai: Partial<AiConfig>) => unknown;
 }
+
+/** Queue entry asking whether an AI may see the images of the project's filmed rooms. */
+const CAPTURE_CONSENT = 'capture_consent';
 
 export function useMcpExecutor(handlers: McpExecutorHandlers) {
   const hRef     = useRef(handlers);
@@ -67,7 +76,7 @@ export function useMcpExecutor(handlers: McpExecutorHandlers) {
   }[]>([]);
 
   const pendingConfirm = pendingQueue[0] || null;
-  const bypassRef = useRef<boolean>(false);
+
 
   const [popupPos, setPopupPos] = useState({ x: 80, y: 80 });
   const [remark, setRemark] = useState('');
@@ -110,12 +119,16 @@ export function useMcpExecutor(handlers: McpExecutorHandlers) {
     setPendingQueue(queue => queue.filter(request => !invalid.includes(request)));
   }, [handlers.uid, handlers.activeProjectId, pendingQueue]);
 
-  const execute = useCallback(async (name: string, args: Record<string, unknown>, forceConfirm = false, expiresAt = Date.now() + 120_000, approvalOnly = false): Promise<unknown> => {
+  const run = useCallback(async (confirmed: boolean, name: string, args: Record<string, unknown>, forceConfirm = false, expiresAt = Date.now() + 120_000, approvalOnly = false, source: 'chat' | 'external' = 'external'): Promise<unknown> => {
     if (Date.now() >= expiresAt) throw new Error('La demande MCP a expiré. Relancez la commande.');
     const commandUid = hRef.current.uid, commandProject = hRef.current.activeProjectId;
     const renderSettings = JSON.stringify((hRef.current.aiPreferences ?? (() => null))(hRef.current.ai || {}));
     const sameContext = () => hRef.current.uid === commandUid && hRef.current.activeProjectId === commandProject && (name !== 'generate_visualization' || approvalOnly || JSON.stringify((hRef.current.aiPreferences ?? (() => null))(hRef.current.ai || {})) === renderSettings);
-    const { items, focusStorey, addItem, updateItem, deleteItems, alwaysValidate } = hRef.current;
+    const { items, focusStorey, addItem, updateItem, deleteItems } = hRef.current;
+    const validationRequired = () => {
+      const { validationOverride, alwaysValidate } = hRef.current;
+      return validationOverride && validationOverride.until > Date.now() ? validationOverride.enabled : alwaysValidate;
+    };
 
     if (name === 'get_attention_areas') {
       const snapshot = hRef.current.attentionAreas;
@@ -126,11 +139,53 @@ export function useMcpExecutor(handlers: McpExecutorHandlers) {
       return result;
     }
 
+    if (name === 'get_filmed_surface') {
+      // Answered here: the images are on this computer, and never leave it without consent (ADR 0024).
+      const inbox = hRef.current.surveyInbox;
+      const fr = (hRef.current.lang ?? 'fr') === 'fr';
+      if (!inbox?.captureFile || !commandProject) return { error: 'The images of filmed rooms are only available in the desktop app, with a project open.' };
+      const recipient = source === 'chat' ? captureRecipient(hRef.current.ai) : EXTERNAL_CLIENT;
+      if (!mayReadCaptures(commandProject, recipient)) {
+        await new Promise<void>((resolve, reject) => {
+          const id = String(Date.now() + Math.random());
+          setPendingQueue(queue => [...queue, {
+            id, toolId: id, name: CAPTURE_CONSENT, args: { recipient }, expiresAt, uid: commandUid, projectId: commandProject,
+            resolve: () => {
+              if (!sameContext() || Date.now() >= expiresAt) { reject(new Error('The project changed or the request expired.')); return; }
+              grantCaptures(commandProject, recipient);
+              resolve();
+            },
+            reject: reason => reject(new Error(reason || (fr ? 'Accès aux images de la pièce refusé par l’utilisateur.' : 'The user refused access to the images of the room.'))),
+          }]);
+        });
+      }
+      try {
+        const view = await readFilmedSurface(inbox, items, args, hRef.current.catalogue);
+        // The user may have withdrawn the consent, or changed provider or project, in the meantime.
+        if (!sameContext() || !mayReadCaptures(commandProject, recipient) || (source === 'chat' && captureRecipient(hRef.current.ai) !== recipient)) {
+          return { error: 'Access to the images changed. Ask again.' };
+        }
+        return view;
+      } catch (error) { return { error: (error as Error).message }; }
+    }
+
+    if (name === 'propose_room_furniture' && Array.isArray(args.furniture) && args.furniture.some((piece: any) => piece?.photos)) {
+      // Placed here, where the photos and their positions are; the model then only sees metres.
+      const inbox = hRef.current.surveyInbox;
+      if (!inbox?.captureFile) return { error: 'Pieces can only be placed from photos in the desktop app.' };
+      let placed: Awaited<ReturnType<typeof placePieces>>;
+      try { placed = await placePieces(inbox, items, args, hRef.current.catalogue); } catch (error) { return { error: (error as Error).message }; }
+      if (!sameContext()) return { error: 'The project changed. Ask again.' };
+      if (!(placed.args.furniture as unknown[]).length) return { error: 'No piece could be placed.', placed: placed.report };
+      const result = await run(confirmed, name, placed.args, forceConfirm, expiresAt, approvalOnly, source);
+      return result && typeof result === 'object' && !(result as any).error ? { ...result, placed: placed.report } : result;
+    }
+
     const resolveId = (qid: string): IfcEntity | undefined =>
       items[qid] ?? Object.values(items).find((i) => i.GlobalId === qid);
 
     if (name === 'execute_script') {
-      if (alwaysValidate) throw new Error('execute_script is disabled while MCP change validation is enabled.');
+      if (hRef.current.alwaysValidate || validationRequired()) throw new Error('execute_script is disabled while MCP change validation is enabled.');
       return runCodeMode(args.code, items, hRef.current.catalogue, AbortSignal.timeout(expiresAt - Date.now()));
     }
 
@@ -142,7 +197,7 @@ export function useMcpExecutor(handlers: McpExecutorHandlers) {
       const current = () => sameContext() && hRef.current.items === items && hRef.current.focusStorey === focusStorey;
       if (!current() || Date.now() >= expiresAt) throw new Error('Le projet a changé ou le lot a expiré.');
       if (prepared && !snapshot.replaceItems) throw new Error('Application du lot indisponible dans cet éditeur.');
-      if (prepared && !forceConfirm && !alwaysValidate) {
+      if (prepared && !forceConfirm && (confirmed || !validationRequired())) {
         snapshot.replaceItems!(prepared.items);
         return prepared.result;
       }
@@ -160,12 +215,11 @@ export function useMcpExecutor(handlers: McpExecutorHandlers) {
       });
     }
 
-    const needsConfirm = (forceConfirm || alwaysValidate) &&
-      !bypassRef.current &&
-      ['create_ifc_element', 'update_ifc_element', 'delete_ifc_element', 'generate_visualization', 'create_storey', 'update_storey', 'align_storey', 'delete_storey', 'create_section', 'create_roof', 'create_stair', 'create_slab', 'create_wall', 'connect_walls', 'create_space', 'create_door', 'create_window', 'create_dimension', 'delete_element', 'update_wall', 'create_marker', 'create_technical', 'update_technical', 'create_column', 'update_column', 'create_chimney', 'update_chimney', 'update_opening', 'create_furniture', 'update_furniture', 'update_element', 'create_sheet', 'add_sheet_view', 'update_sheet_view'].includes(name);
+    const needsConfirm = !confirmed && (forceConfirm || validationRequired()) &&
+      (name === 'generate_visualization' || (MCP_MODEL_TOOLS.includes(name) && name !== 'get_wall_connections'));
 
     if (needsConfirm) {
-      if (name === 'delete_element' || name === 'delete_ifc_element' || name === 'delete_storey' || name === 'generate_visualization' || name === 'align_storey') {
+      if (['propose_room_furniture', 'propose_surface_finishes', 'resolve_room_proposals'].includes(name) || name === 'delete_element' || name === 'delete_ifc_element' || name === 'delete_storey' || name === 'generate_visualization' || name === 'align_storey') {
         const ids = (name === 'generate_visualization' ? [] : args.ids as string[] ?? [(args.element_id ?? args.storey_id ?? args.id) as string]).map((qid) => resolveId(qid)?.id).filter(Boolean) as string[];
         if (ids.length && hRef.current.setSelection) {
           hRef.current.setSelection(ids);
@@ -186,14 +240,11 @@ export function useMcpExecutor(handlers: McpExecutorHandlers) {
               if (name === 'align_storey' && hRef.current.items !== items) { newConfirm.reject('Le modèle a changé. Relancez l’alignement.'); return; }
               if (Date.now() >= expiresAt) { newConfirm.reject('La demande MCP a expiré.'); return; }
               if (approvalOnly) { resolve({ approved: true }); return; }
-              bypassRef.current = true;
               try {
-                const res = await execute(name, args, false, expiresAt);
+                const res = await run(true, name, args, false, expiresAt, false, source);
                 resolve(res);
               } catch (err) {
                 reject(err);
-              } finally {
-                bypassRef.current = false;
               }
             },
             reject: (reason?: string) => {
@@ -217,15 +268,7 @@ export function useMcpExecutor(handlers: McpExecutorHandlers) {
         : null;
 
       // Creation & Update tools: execute immediately as a draft preview
-      bypassRef.current = true;
-      let draftRes: any;
-      try {
-        draftRes = await execute(name, args, false, expiresAt);
-      } catch (err) {
-        bypassRef.current = false;
-        throw err;
-      }
-      bypassRef.current = false;
+      const draftRes: any = await run(true, name, args, false, expiresAt, false, source);
 
       if (draftRes?.error || draftRes?.duplicate) return draftRes;
       const draftId = isUpdate ? targetId : draftRes?.id ?? draftRes?.storey_id;
@@ -298,6 +341,9 @@ export function useMcpExecutor(handlers: McpExecutorHandlers) {
       if (Date.now() >= expiresAt) throw new Error('La demande MCP a expiré. Relancez la commande.');
       if (hRef.current.items !== items || !sameContext()) {
         throw new Error('Le projet a changé pendant le calcul MCP. Relancez la commande.');
+      }
+      if (!confirmed && response.changes.length && validationRequired()) {
+        throw new Error('La validation a été réactivée. Relancez la commande.');
       }
       if (name === 'align_storey' && response.changes.length) {
         if (!snapshot.replaceItems) throw new Error('Alignement indisponible dans cet éditeur.');
@@ -372,6 +418,10 @@ export function useMcpExecutor(handlers: McpExecutorHandlers) {
   }, []);
 
 
+  const execute = useCallback((name: string, args: Record<string, unknown>, forceConfirm = false,
+    expiresAt = Date.now() + 120_000, approvalOnly = false, source: 'chat' | 'external' = 'external') =>
+    run(false, name, args, forceConfirm, expiresAt, approvalOnly, source), [run]);
+
   const renderConfirmDialog = () => {
     if (!pendingConfirm) return null;
     const { name, args, resolve, reject } = pendingConfirm;
@@ -390,7 +440,28 @@ export function useMcpExecutor(handlers: McpExecutorHandlers) {
       setPendingQueue(prev => prev.slice(1));
     };
 
-    const { items, alwaysValidate, setAlwaysValidate } = hRef.current;
+    if (name === CAPTURE_CONSENT) {
+      const recipient = String(args.recipient);
+      const to = recipient === EXTERNAL_CLIENT ? (isFr ? 'l’assistant IA externe connecté à skAItch' : 'the external AI assistant connected to skAItch') : recipient;
+      return (
+        <div role="dialog" aria-modal="true" aria-label={isFr ? 'Accès aux images filmées' : 'Access to the filmed images'}
+          style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,.45)', display: 'grid', placeItems: 'center' }}>
+          <div className="modal" style={{ width: 460, maxWidth: '92vw', padding: 20, display: 'grid', gap: 12, fontSize: 13, color: 'var(--ink)', background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 12 }}>
+            <h3 style={{ margin: 0, fontSize: 15 }}>{isFr ? 'Montrer les images des pièces filmées à l’IA ?' : 'Show the images of the filmed rooms to the AI?'}</h3>
+            <div>{isFr ? 'Les images demandées seront envoyées à :' : 'The images it asks for will be sent to:'} <strong style={{ wordBreak: 'break-word' }}>{to}</strong></div>
+            <div style={{ color: 'var(--ink-3)' }}>{isFr
+              ? 'Elles montrent l’intérieur du logement : vues des murs, mais aussi photos entières et vue d’ensemble, avec ce qui traîne et ce que l’on voit des pièces voisines. Votre accord vaut pour ce projet et ce destinataire, sur cet ordinateur. Vous pouvez le retirer dans l’onglet Survey de l’étage, sous « Pièces filmées ».'
+              : 'They show the inside of the home: views of the walls, but also whole photos and an overview, with belongings and what is seen of the next rooms. Your consent covers this project and this recipient, on this computer. You can withdraw it in the Survey tab of the storey, under "Filmed rooms".'}</div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button className="btn ghost" autoFocus onClick={() => { reject(); setPendingQueue(prev => prev.slice(1)); }}>{isFr ? 'Refuser' : 'Refuse'}</button>
+              <button className="btn primary" onClick={handleAccept}>{isFr ? 'Autoriser' : 'Allow'}</button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    const { items, validationOverride, toggleValidation, alwaysValidate } = hRef.current;
 
     const resolveId = (qid: string): IfcEntity | undefined =>
       items[qid] ?? Object.values(items).find((i) => i.GlobalId === qid);
@@ -532,6 +603,18 @@ export function useMcpExecutor(handlers: McpExecutorHandlers) {
       details = isFr
         ? `ID des éléments à supprimer : ${JSON.stringify(args.ids ?? [args.element_id])}`
         : `IDs of elements to delete: ${JSON.stringify(args.ids ?? [args.element_id])}`;
+    } else if (name === 'propose_room_furniture' && Array.isArray(args.furniture)) {
+      const pieces = args.furniture as any[], m = (v: unknown) => Number(v).toFixed(2);
+      objectName = pieces.map(p => p?.name).filter(Boolean).join(', ');
+      actionDesc = args.apply === true
+        ? (isFr ? 'Placer des meubles dans la pièce filmée' : 'Place furniture in the filmed room')
+        : (isFr ? 'Enregistrer des propositions de meubles' : 'Keep furniture proposals');
+      details = pieces.map(p => {
+        const [w, d, h] = p?.placed ? [p.placed.wide, p.placed.deep, p.placed.height] : [p?.w_m, p?.depth_m, p?.h_m];
+        const size = [w, d, h].filter(v => v !== undefined).map(m).join(' × ');
+        const estimated = p?.placed?.unsure?.length ? (isFr ? ' (en partie estimé)' : ' (partly estimated)') : '';
+        return `${p?.name ?? '?'} : ${size} m${estimated}`;
+      }).join('\n');
     } else {
       if (args.name) objectName = String(args.name);
       actionDesc = `${isFr ? 'Exécuter l\'action' : 'Execute action'}: ${name}`;
@@ -693,29 +776,12 @@ export function useMcpExecutor(handlers: McpExecutorHandlers) {
               </pre>
             </div>
 
-            {/* Always Validate Toggle */}
-            {setAlwaysValidate && name !== 'apply_model_batch' && (
-              <div 
-                onClick={() => setAlwaysValidate(!alwaysValidate)}
-                style={{ 
-                  display: 'flex', 
-                  alignItems: 'center', 
-                  gap: '8px', 
-                  cursor: 'pointer',
-                  fontSize: '11px',
-                  color: 'var(--ink-2)',
-                  userSelect: 'none',
-                  marginTop: '4px'
-                }}
-              >
-                <input 
-                  type="checkbox" 
-                  checked={alwaysValidate ?? true} 
-                  onChange={() => {}} 
-                  style={{ cursor: 'pointer' }}
-                />
-                <span>{isFr ? "Toujours demander confirmation pour l'IA" : "Always ask for confirmation before AI actions"}</span>
-              </div>
+            {toggleValidation && (validationOverride?.enabled ?? alwaysValidate) && (
+              <button className="btn ghost" onClick={toggleValidation}>
+                {validationOverride
+                  ? (isFr ? 'Rétablir le réglage Chat + MCP' : 'Restore Chat + MCP default')
+                  : (isFr ? 'Suspendre la validation Chat + MCP pendant 15 min' : 'Pause Chat + MCP confirmations for 15 min')}
+              </button>
             )}
 
             {/* Remark / Feedback Field */}
@@ -806,5 +872,11 @@ export function useMcpExecutor(handlers: McpExecutorHandlers) {
     );
   };
 
-  return { pending: pendingQueue.length > 0, renderConfirmDialog, execute };
+  const executeApprovedModelChange = useCallback((name: string, args: Record<string, unknown>, expiresAt: number) => {
+    if (!hRef.current.ai?.mcpRemoteWrittenValidation || (name !== 'apply_model_batch' && !MCP_MODEL_TOOLS.includes(name))) {
+      throw new Error('Remote model approval unavailable.');
+    }
+    return run(true, name, args, false, expiresAt);
+  }, [run]);
+  return { pending: pendingQueue.length > 0, renderConfirmDialog, execute, executeApprovedModelChange };
 }

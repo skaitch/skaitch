@@ -25,6 +25,16 @@
 
         </activity>
 
+        <activity
+            android:name=".CaptureActivity"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/AppTheme.NoActionBar" />
+
+        <!-- Room capture needs ARCore, but the app stays usable on phones without it. -->
+        <meta-data android:name="com.google.ar.core" android:value="optional" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

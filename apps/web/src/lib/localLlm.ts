@@ -205,10 +205,14 @@ export async function localLlm(messages: Message[], ai: AiConfig, system: string
     } catch {}
   }, ai.apiKey).catch(error => { if (!cut || signal?.aborted) throw error; });
   // Some servers end with "stop", or cut the last call: every complete call still counts.
+  let unreadable = false;
   for (const toolCall of Object.values(currentToolCalls)) {
-    if (!toolCall.name || !toolCall.args) continue;
-    try { toolUses.push({ id: toolCall.id, name: toolCall.name, input: JSON.parse(toolCall.args) }); } catch {}
+    if (!toolCall.name) continue;
+    // A tool without arguments may come with none at all.
+    try { toolUses.push({ id: toolCall.id, name: toolCall.name, input: JSON.parse(toolCall.args || '{}') }); } catch { unreadable = true; }
   }
+  // Said rather than ignored: the answer would look like an announcement that nothing follows.
+  if (unreadable && !toolUses.length && !cut) throw new Error('Le modèle a demandé une action illisible : rien n’a été fait. Réessayez, ou choisissez un autre modèle dans les réglages IA.');
   if (cut && !toolUses.length && !fullText.trim()) {
     throw new Error('Le modèle a atteint sa limite de réponse pendant sa réflexion, avant d’agir. Réessayez, réduisez le raisonnement dans les réglages IA, ou vérifiez la taille de contexte du serveur local.');
   }

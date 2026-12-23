@@ -19,6 +19,8 @@ export interface AppAccount {
 
 /** Everything the editor exposes to an assistant (MCP server, built-in AI). */
 export interface AssistantContext {
+  validationOverride?: { enabled: boolean; until: number };
+  toggleValidation?: () => void;
   attentionAreas?: import('./lib/attention').Area[];
   accountId: string | null;
   activeProjectId: string | null;
@@ -97,7 +99,9 @@ export interface ChatSlotProps {
  * Functions named `use…` are React hooks: the host passes the same function on every render.
  */
 /** A survey sent from the Survey app to the account (ADR 0011). */
-export interface ReceivedSurvey { id: string; surveyId: string; name: string; revision: number; bytes: number; receivedAt: string }
+export interface ReceivedSurvey { id: string; surveyId: string; name: string; revision: number; bytes: number; receivedAt: string;
+  /** Sent file by file (ADR 0025), with this many room capture images. */
+  byFile?: boolean; images?: number }
 /** A pairing key of the Survey app; `key` is only present right after creation. */
 export interface SurveyPairingKey {
   id: string; name: string; createdAt: string; lastUsedAt: string | null; key?: string;
@@ -110,6 +114,12 @@ export interface SurveyInbox {
   list(): Promise<ReceivedSurvey[]>;
   /** The survey file as sent, ready to import like a file. */
   download(survey: ReceivedSurvey): Promise<Uint8Array>;
+  /** A file of a room capture of that survey, or null when it is not on this computer; absent where captures are not received. */
+  captureFile?(surveyId: string, path: string): Promise<Uint8Array | null>;
+  /** Deletes one filmed image from this computer; sending the survey again does not bring it back. */
+  removeCaptureImage?(surveyId: string, path: string): Promise<void>;
+  /** Deletes a whole film (capture session) from this computer, likewise. */
+  removeCapture?(surveyId: string, sessionId: string): Promise<void>;
   remove(id: string): Promise<void>;
   listKeys(): Promise<SurveyPairingKey[]>;
   createKey(name: string): Promise<SurveyPairingKey>;

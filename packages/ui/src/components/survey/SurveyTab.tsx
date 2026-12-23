@@ -1,4 +1,3 @@
-import { wallLabel } from '@skaitch/core/survey/edit';
 import { setSurveyLanguage, surveyLangOf, surveyLanguage, tr as surveyTr } from '@skaitch/core/survey/lang';
 import { useEffect, useRef, useState } from 'react';
 import type { ReceivedSurvey, SurveyInbox, SurveyPairingKey } from '../../platform';
@@ -6,7 +5,7 @@ import {
   readSurveyArchive, surveyDefaults, surveyWarnings, SurveyFileError, SURVEY_EXTENSION, type StoreySurvey, type Survey,
 } from '@skaitch/core/survey/surveyFile';
 import { technicalPointChecks } from '@skaitch/core/survey/checks';
-import type { LevelAssociation } from '@skaitch/core/survey/association';
+import { withoutPhotos, type LevelAssociation } from '@skaitch/core/survey/association';
 import { globalPlan } from '@skaitch/core/survey/globalPlan';
 import type { ConflictResolution, ReconstructionConflict } from '@skaitch/core/survey/reconstruct';
 import SurveyPlan from './SurveyPlan';
@@ -58,7 +57,6 @@ export default function SurveyTab({ inbox, survey, lang, onChange, onReconstruct
     } catch (e) { setError((e as Error).message); }
   }
   const [pending, setPending] = useState<{ survey: Survey; association: LevelAssociation[]; photos: Record<string, string> } | null>(null);
-  const [viewing, setViewing] = useState<string | null>(null);
 
   function applyPending(p: { survey: Survey; association: LevelAssociation[]; photos: Record<string, string> }) {
     try {
@@ -90,7 +88,7 @@ export default function SurveyTab({ inbox, survey, lang, onChange, onReconstruct
         setNote(tr(`Ce relevé contient ${parsed.levels.length} niveaux ; seul « ${level.name} » est associé à cet étage.`,
           `This survey has ${parsed.levels.length} levels; only "${level.name}" is attached to this storey.`));
       const levelPhotos = Object.fromEntries(level.rooms.flatMap(r => (r.photos ?? []).map(p => [p.id, photos[p.id]])).filter(([, u]) => u));
-      onChange({ surveyId: parsed.id, surveyName: parsed.name, importedAt: new Date().toISOString(), level, ...(Object.keys(levelPhotos).length ? { photos: levelPhotos } : {}) });
+      onChange(withoutPhotos({ surveyId: parsed.id, surveyName: parsed.name, importedAt: new Date().toISOString(), level, ...(Object.keys(levelPhotos).length ? { photos: levelPhotos } : {}) }, survey?.surveyId === parsed.id ? survey.removedPhotos ?? [] : []));
     } catch (e) {
       setError(e instanceof SurveyFileError ? e.message : tr('Impossible de lire ce fichier relevé.', 'Unable to read this survey file.'));
     }
@@ -148,33 +146,6 @@ export default function SurveyTab({ inbox, survey, lang, onChange, onReconstruct
           {assumed && (
             <div style={{ color: 'var(--ink-3)' }}>
               {tr('Géométrie supposée (angles droits) : contour en pointillés.', 'Assumed geometry (right angles): dashed outline.')}
-            </div>
-          )}
-          {survey.photos && Object.keys(survey.photos).length > 0 && (
-            <div>
-              <div style={{ fontWeight: 600, margin: '4px 0' }}>{tr('Photos', 'Photos')} · {Object.keys(survey.photos).length}</div>
-              {survey.level.rooms.filter(r => r.photos?.length).map(r => (
-                <div key={r.id} style={{ marginBottom: 6 }}>
-                  <div style={{ color: 'var(--ink-3)', fontSize: 11 }}>{r.name}</div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
-                    {r.photos!.filter(p => survey.photos![p.id]).map(p => {
-                      const label = p.surface.kind === 'floor' ? tr('Sol', 'Floor') : p.surface.kind === 'ceiling' ? tr('Plafond', 'Ceiling')
-                        : `${tr('Mur', 'Wall')} ${(w => w ? wallLabel(w) : '?')(r.walls.find(w => w.id === (p.surface as { wallId: string }).wallId))}`;
-                      return (
-                        <button key={p.id} title={label} onClick={() => setViewing(p.id)} style={{ padding: 0, border: '1px solid var(--border)', borderRadius: 4, overflow: 'hidden', background: 'none', cursor: 'zoom-in' }}>
-                          <img src={survey.photos![p.id]} alt={`${r.name} — ${label}`} style={{ display: 'block', width: '100%', aspectRatio: '1', objectFit: 'cover' }} />
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-          {viewing && survey.photos?.[viewing] && (
-            <div role="dialog" aria-label={tr('Photo', 'Photo')} onClick={() => setViewing(null)}
-              style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,.8)', display: 'grid', placeItems: 'center', cursor: 'zoom-out' }}>
-              <img src={survey.photos[viewing]} alt="" style={{ maxWidth: '92vw', maxHeight: '92vh' }} />
             </div>
           )}
           {plan && plan.unplaced.length > 0 && (
@@ -250,13 +221,13 @@ export default function SurveyTab({ inbox, survey, lang, onChange, onReconstruct
       )}
       {note && <div role="status" style={{ color: 'var(--ink-3)' }}>{note}</div>}
       {error && <div role="alert" style={{ color: '#dc2626' }}>{error}</div>}
-      {inbox && !pending && <Inbox inbox={inbox} tr={tr} onImport={async s => { try { await importBytes(await inbox.download(s)); } catch (e) { setError((e as Error).message); } }} />}
+      {inbox && !pending && <Inbox inbox={inbox} tr={tr} attachedId={survey?.surveyId} onImport={async s => { try { await importBytes(await inbox.download(s)); } catch (e) { setError((e as Error).message); } }} />}
     </div>
   );
 }
 
 /** Surveys received from the Survey app, and the pairing keys that send them (ADR 0011). */
-function Inbox({ inbox, tr, onImport }: { inbox: SurveyInbox; tr: (fr: string, en: string) => string; onImport: (s: ReceivedSurvey) => Promise<void> }) {
+function Inbox({ inbox, tr, attachedId, onImport }: { attachedId?: string; inbox: SurveyInbox; tr: (fr: string, en: string) => string; onImport: (s: ReceivedSurvey) => Promise<void> }) {
   const [surveys, setSurveys] = useState<ReceivedSurvey[] | null>(null);
   const [keys, setKeys] = useState<SurveyPairingKey[] | null>(null);
   const [created, setCreated] = useState<SurveyPairingKey | null>(null);
@@ -276,10 +247,15 @@ function Inbox({ inbox, tr, onImport }: { inbox: SurveyInbox; tr: (fr: string, e
         <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.name} <span style={{ color: 'var(--ink-3)' }}>· r{s.revision}</span></div>
-            <div style={{ color: 'var(--ink-3)', fontSize: 11 }}>{date(s.receivedAt)} · {Math.ceil(s.bytes / 1024)} Ko</div>
+            <div style={{ color: 'var(--ink-3)', fontSize: 11 }}>{date(s.receivedAt)} · {Math.ceil(s.bytes / 1024)} Ko{s.images ? ` · ${s.images} ${tr('images filmées', 'filmed images')}` : ''}</div>
           </div>
           <button className="btn" disabled={busy === s.id} onClick={async () => { setBusy(s.id); await onImport(s); setBusy(null); }}>{tr('Importer', 'Import')}</button>
-          <button className="btn ghost" aria-label={tr('Supprimer', 'Delete')} onClick={async () => { await inbox.remove(s.id); refresh(); }}>🗑</button>
+          <button className="btn ghost" aria-label={tr('Supprimer', 'Delete')} onClick={async () => {
+            // The project does not hold these images: with the last revision that has them, they are gone.
+            const last = !!s.images && s.surveyId === attachedId && !surveys.some(o => o !== s && o.surveyId === s.surveyId && o.images);
+            if (last && !window.confirm(tr('Cet étage affiche les images filmées de cette révision. Les supprimer de cet ordinateur ?', 'This storey shows the filmed images of this revision. Delete them from this computer?'))) return;
+            await inbox.remove(s.id); refresh();
+          }}>🗑</button>
         </div>
       ))}
       <details onToggle={e => { if ((e.target as HTMLDetailsElement).open && !keys) inbox.listKeys().then(setKeys, err => setError(String(err.message ?? err))); }}>

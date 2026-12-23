@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 export const RENDERER_CALL_TIMEOUT = 125_000;
 
 /** `expiresAt`: after this time (ms) main has given up, so the editor must not run the call. */
-export type McpCall = { id: string; name: string; args: Record<string, unknown>; expiresAt: number };
+export type McpCall = { id: string; name: string; args: Record<string, unknown>; expiresAt: number; remote?: boolean };
 export type McpOutcome = { result: unknown } | { error: string };
 
 /**
@@ -36,7 +36,7 @@ export class RendererCalls {
     }
   }
 
-  call(name: string, args: Record<string, unknown>): Promise<unknown> {
+  call(name: string, args: Record<string, unknown>, remote = false): Promise<unknown> {
     const send = this.send;
     if (!send) return Promise.reject(new Error('L’éditeur skAItch n’est pas prêt. Ouvrez l’application de bureau et réessayez.'));
     const id = randomUUID();
@@ -46,7 +46,7 @@ export class RendererCalls {
         reject(new Error(`Pas de réponse de l’éditeur après ${Math.round(this.timeout / 1000)} s (outil ${name}).`));
       }, this.timeout);
       this.pending.set(id, { resolve, reject, timer });
-      send({ id, name, args, expiresAt: Date.now() + this.timeout - 5_000 });
+      send({ id, name, args, ...(remote ? { remote } : {}), expiresAt: Date.now() + this.timeout - 5_000 });
     });
   }
 

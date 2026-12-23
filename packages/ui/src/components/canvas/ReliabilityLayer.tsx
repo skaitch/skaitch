@@ -25,6 +25,9 @@ export default function ReliabilityLayer({ items, storeyId, w2s, width, height, 
       const [x1, y1] = w2s(g.x1, g.y1), [x2, y2] = w2s(g.x2, g.y2);
       const [ax] = w2s(0, 0), [bx] = w2s(g.thickness ?? 0.2, 0);
       shapes.push(<line key={it.id} x1={x1} y1={y1} x2={x2} y2={y2} stroke={c} strokeWidth={Math.max(3, Math.abs(bx - ax))} strokeLinecap="butt" opacity={0.85} />);
+    } else if (it.type === 'VirtualElement') {
+      const [x1, y1] = w2s(g.x1, g.y1), [x2, y2] = w2s(g.x2, g.y2);
+      openings.push(<line key={it.id} x1={x1} y1={y1} x2={x2} y2={y2} stroke={c} strokeWidth={3} strokeDasharray="8 5" />);
     } else if ((it.type === 'Door' || it.type === 'Window') && items[g.wallId]) {
       const w = (items[g.wallId] as any).geom;
       const len = Math.hypot(w.x2 - w.x1, w.y2 - w.y1) || 1;

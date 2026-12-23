@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import {
   authenticateSurveyKey, createKey, deleteKey, deleteSurvey, finishUpload, InboxError, listKeys, listSurveys,
   putChunk, readChunk, uploadStatus, CHUNK_BYTES, type Db,
+  finishSend, putFileChunk, readCaptureFile, readRevision, removeCapture, removeCaptureImage, sendStatus,
 } from '@skaitch/core/survey/inbox';
 
 /**
@@ -16,7 +17,7 @@ import {
 /** The desktop inbox has a single, local owner. */
 export const LOCAL_OWNER = 'local';
 export const DEFAULT_SURVEY_PORT = 3924;
-const APP_OPS = new Set(['hello', 'upload-status', 'upload-chunk', 'upload-finish']);
+const APP_OPS = new Set(['hello', 'upload-status', 'upload-chunk', 'upload-finish', 'send-status', 'send-chunk', 'send-finish']);
 /** Origins of the Capacitor web view (Android, iOS) and of the app in development. */
 const APP_ORIGINS = new Set(['https://localhost', 'http://localhost', 'capacitor://localhost', 'http://localhost:5175']);
 
@@ -106,10 +107,12 @@ export async function startSurveyReceiver(root: string, port = DEFAULT_SURVEY_PO
     try {
       const uid = await authenticateSurveyKey(db, req.headers.authorization);
       if (uid !== LOCAL_OWNER) return send(401, { error: 'Clé d’appairage inconnue ou révoquée : appairez de nouveau.' });
-      if (op === 'hello') return send(200, { name: hostname() });
+      // `files`: surveys can be sent file by file, room captures included (ADR 0025).
+      if (op === 'hello') return send(200, { name: hostname(), files: true });
       const upload = url.searchParams.get('upload') ?? '';
       if (op === 'upload-status') return send(200, await uploadStatus(db, uid, upload));
       if (op === 'upload-finish') return send(200, await finishUpload(db, uid, upload));
+      if (op === 'send-finish') return send(200, await finishSend(db, uid, upload));
       const chunks: Buffer[] = [];
       let size = 0;
       for await (const c of req) {
@@ -117,7 +120,14 @@ export async function startSurveyReceiver(root: string, port = DEFAULT_SURVEY_PO
         if (size > CHUNK_BYTES) throw new InboxError('Morceau trop volumineux.', 413);
         chunks.push(c as Buffer);
       }
-      await putChunk(db, uid, upload, Number(url.searchParams.get('index')), Number(url.searchParams.get('count')), new Uint8Array(Buffer.concat(chunks)));
+      const body = new Uint8Array(Buffer.concat(chunks)), index = Number(url.searchParams.get('index'));
+      if (op === 'send-status') {
+        let list: unknown;
+        try { list = JSON.parse(Buffer.from(body).toString('utf8')); } catch { throw new InboxError('Liste de fichiers invalide.'); }
+        return send(200, await sendStatus(db, uid, list));
+      }
+      if (op === 'send-chunk') await putFileChunk(db, uid, upload, url.searchParams.get('file') ?? '', index, body);
+      else await putChunk(db, uid, upload, index, Number(url.searchParams.get('count')), body);
       return send(200, { ok: true });
     } catch (error) {
       if (error instanceof InboxError) return send(error.status, { error: error.message });
@@ -142,6 +152,10 @@ export function surveyInboxOps(receiver: SurveyReceiver) {
   return {
     list: () => listSurveys(db, LOCAL_OWNER),
     readChunk: (id: string, index: number) => readChunk(db, LOCAL_OWNER, id, index),
+    readRevision: (id: string) => readRevision(db, LOCAL_OWNER, id),
+    readCaptureFile: (surveyId: string, path: string) => readCaptureFile(db, LOCAL_OWNER, surveyId, path),
+    removeCaptureImage: (surveyId: string, path: string) => removeCaptureImage(db, LOCAL_OWNER, surveyId, path),
+    removeCapture: (surveyId: string, sessionId: string) => removeCapture(db, LOCAL_OWNER, surveyId, sessionId),
     remove: (id: string) => deleteSurvey(db, LOCAL_OWNER, id),
     listKeys: () => listKeys(db, LOCAL_OWNER),
     async createKey(name: string) {

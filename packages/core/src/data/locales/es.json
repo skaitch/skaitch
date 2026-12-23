@@ -706,6 +706,8 @@
   "Stove height": "Altura de la estufa",
   "Flue pipe diameter": "Diámetro del tubo",
   "Columns": "Pilares",
+  "Open sides": "Lados abiertos",
+  "Open side of a room: there is no wall here, and nothing to show in 3D.": "Lado abierto de una estancia: aquí no hay muro ni nada que mostrar en 3D.",
   "Chimneys and stoves": "Chimeneas y estufas",
   "Fire": "Incendio",
   "Fire safety": "Seguridad contra incendios",
@@ -748,5 +750,10 @@
   "Reads images": "Lee imágenes",
   "Edits the project": "Edita el proyecto",
   "BIM assistant": "Asistente BIM",
-  "The model stopped without answering or acting. Try again, or choose another model in the AI settings.": "El modelo se detuvo sin responder ni actuar. Inténtelo de nuevo o elija otro modelo en los ajustes de IA."
+  "The model stopped without answering or acting. Try again, or choose another model in the AI settings.": "El modelo se detuvo sin responder ni actuar. Inténtelo de nuevo o elija otro modelo en los ajustes de IA.",
+  "Open side": "Lado abierto",
+  "Open side (O)": "Lado abierto (O)",
+  "Drag along the side of a room that has no wall.": "Arrastre a lo largo del lado de una estancia que no tiene muro.",
+  "No room has a side here. Draw along the outline of a room.": "Ninguna estancia tiene un lado aquí. Dibuje a lo largo del contorno de una estancia.",
+  "There is already a wall or an open side here.": "Aquí ya hay un muro o un lado abierto."
 }

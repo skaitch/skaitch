@@ -7,6 +7,7 @@ import ToolCalls from './chat/ToolCalls';
 import VisualizationCard from './chat/VisualizationCard';
 import { toolLabel } from '../lib/toolLabels';
 import { findCredential, localAiEndpoint } from '@skaitch/core/lib/aiCredentialTarget';
+import { captureRecipient, mayReadCaptures } from '../lib/captureConsent';
 import { compactChatToolResult, detachToolImage } from '@skaitch/core/lib/detachToolImage';
 import { TOOLS as MCP_TOOLS } from '@skaitch/core/mcp-tools';
 import { originalFloorplan, fetchConversation, conversationIntent, adjustConversation, discoverModelCapabilities } from '../lib/aiService';
@@ -24,6 +25,7 @@ import type { ItemsMap, IfcEntity, AiConfig, ViewState2D } from '@skaitch/core/t
 
 interface Props {
   historyStore?: ChatHistoryStore;
+  projectId?: ChatSlotProps['projectId'];
   storageKey: ChatSlotProps['storageKey'];
   catalogue: ChatSlotProps['catalogue'];
   open: boolean;
@@ -126,18 +128,32 @@ const PLAN_AVAILABLE = 'This storey has a floor plan image, not attached here. C
 // Tools that only READ state — skip validation for these
 const READ_ONLY_TOOLS = new Set([
   'search_tools', 'load_skill', 'call_tool', 'execute_script', 'get_view', 'set_view', 'capture_view', 'get_attention_areas',
-  'get_ifc_scene_overview', 'list_ifc_entities', 'get_element_properties', 'get_survey', 'get_survey_photo',
+  'get_ifc_scene_overview', 'list_ifc_entities', 'get_element_properties', 'get_survey', 'get_survey_photo', 'get_filmed_surface',
   'get_storey_plan_image', 'get_storey_floorplan', 'list_spatial_structure',
   'list_projects', 'select_project', 'select_storey', 'measure_distance', 'export_ifc', 'list_opening_types', 'get_catalogue_by_type', 'list_object_types',
 ]);
 
+/** The user scrolled up since `lastTop`; messages that only got shorter leave the view at the bottom. */
+export const movedUp = (body: Pick<HTMLElement, 'scrollTop' | 'scrollHeight' | 'clientHeight'>, lastTop: number) =>
+  body.scrollTop < lastTop - 1 && body.scrollHeight - body.clientHeight - body.scrollTop > 1;
+
+/** An answer that only says what comes next, such as "I will now read the walls": without a tool call, nothing would follow. */
+export const announcesOnly = (text: string) => text.length < 900 && !/\?\s*$/.test(text.trim())
+  && /(^|[\s,.:;(])(je (commence|vais|relis|lis|reprends|place|crée|regarde|vérifie|récupère|passe|continue|poursuis)|i['’]ll|i will|i['’]m going to|i am going to|let me)(\s|$)/i.test(text);
+
+/** Reading the project is not an answer yet: the model must still see the filmed surface it just asked for. */
+const surveyImageTool = (name: string) => name === 'get_filmed_surface' || name === 'get_survey_photo';
+export const stillLooking = (toolNames: string[]) => toolNames.length > 0 && toolNames.every(name => READ_ONLY_TOOLS.has(name) && !surveyImageTool(name));
+
 export default function ChatPanel({
-  storageKey, historyStore, open, onClose, items, catalogue, ai, selection, setSelection,
+  projectId, storageKey, historyStore, open, onClose, items, catalogue, ai, selection, setSelection,
   addItem, updateItem, deleteItems, injectIfc, focusStorey, t, lang, view2d,
   chatPrompt, clearChatPrompt, executeToolWithValidation,
 }: Props) {
   const attention = useAttention();
   const liveHistory = useRef<LiveHistory | null>(null);
+  const liveAi = useRef(ai);
+  liveAi.current = ai;
   const liveItems = useRef(items);
   liveItems.current = items;
   const initMsg: Message = {
@@ -182,6 +198,8 @@ export default function ChatPanel({
   const fileRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
+  /** Where the messages were last seen: higher than that, the user has scrolled up. */
+  const lastTop = useRef(0);
   const abortControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => { abortControllerRef.current?.abort(); }, []);
@@ -302,11 +320,8 @@ export default function ChatPanel({
     const offset = saved === null ? NaN : Number(saved);
     followLatest.current = !Number.isFinite(offset);
     body.scrollTop = followLatest.current ? body.scrollHeight : offset;
+    lastTop.current = body.scrollTop;
   }, [open, historyLoaded, positionKey]);
-
-  useLayoutEffect(() => {
-    if (followLatest.current && bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
-  }, [messages, runningTool]);
 
   // The message box grows with its text, up to the limit set in the stylesheet.
   useLayoutEffect(() => {
@@ -315,6 +330,16 @@ export default function ChatPanel({
     box.style.height = 'auto';
     box.style.height = `${box.scrollHeight + 2}px`;
   }, [input, open, historyLoaded]);
+
+  // After every render, and after the box above took its height. An answer being written renders
+  // before the scroll event of a user moving up arrives: look at the position, not at the event.
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    if (followLatest.current && !movedUp(body, lastTop.current)) body.scrollTop = body.scrollHeight;
+    else followLatest.current = false;
+    lastTop.current = body.scrollTop;
+  });
 
   useEffect(() => { if (open && historyLoaded) inputRef.current?.focus(); }, [open, historyLoaded]);
 
@@ -409,6 +434,7 @@ export default function ChatPanel({
       controller.signal.throwIfAborted();
       const toolCalls: ToolCall[] = [];
       let toolImage: string | null = null;
+      let filmedImage = false;
 
       if (intent) {
         const result = await executeTool(intent.name, intent.args, executeToolWithValidation, items, focusStorey, addItem, updateItem, deleteItems, injectIfc);
@@ -451,7 +477,7 @@ export default function ChatPanel({
         messages: [...prefix, {role:'user',content:update.prefix + userMsg.content}],
         round: 0,
       };
-      let changed = false;
+      let changed = false, answer = '', reminded = false, refused = false;
       while (turn) {
         controller.signal.throwIfAborted();
         const attached = toolImage ?? planImage;
@@ -481,19 +507,31 @@ export default function ChatPanel({
         if (res.visionInput) {
           if (res.next) wire[wire.length - 2] = res.visionInput;
           else wire.splice(wire.length - 1, 0, res.visionInput);
-        } else if (attached && wire.length >= 2) {
+        } else if (attached && !filmedImage && wire.length >= 2) {
+          // Images of a filmed room stay out of the history: only stillLooking sends one again (ADR 0024).
           const index = wire.length - 2;
           wire[index] = { ...wire[index], image: attached };
         }
         liveHistory.current = { snapshot: update.snapshot, messages: wire };
-        planImage = null;
-        toolImage = null;
-
         const roundToolUses = res.toolUses;
+        planImage = null;
+        if (!(filmedImage && stillLooking(roundToolUses.map(use => use.name)) && captureRecipient(ai) === captureRecipient(liveAi.current) && !!projectId && mayReadCaptures(projectId, captureRecipient(ai)))) {
+          toolImage = null;
+          filmedImage = false;
+        }
 
         if (roundToolUses.length === 0) {
           // Ending silently after a change is fine; ending with nothing at all must be said.
-          if (!res.text?.trim() && !changed) throw new Error(makeT(lang)("The model stopped without answering or acting. Try again, or choose another model in the AI settings."));
+          answer = res.text ?? '';
+          if (!reminded && !changed && !refused && announcesOnly(answer)) {
+            // Once per request: small models often stop after saying what they are about to do.
+            reminded = true;
+            turn = { messages: [...wire, { role: 'user', content: '[Automatic reminder] Your last answer called no tool, so nothing was done. Do now what you announced, calling the tools in this answer. If you need something from the user, ask one question instead.' }], round: turn.round + 1 };
+            receipts = undefined;
+            setMessages(m => [...m, { role: 'assistant', content: '' }]);
+            continue;
+          }
+          if (!answer.trim() && !changed) throw new Error(makeT(lang)("The model stopped without answering or acting. Try again, or choose another model in the AI settings."));
           break;
         }
 
@@ -510,7 +548,12 @@ export default function ChatPanel({
           const tArgs = toolUse.input as Record<string, unknown>;
 
           let result: unknown;
-          if (tName === 'get_attention_areas' && toolImage && ['reference', 'model'].includes(String(tArgs.detail))) {
+          const filmed = tName === 'get_filmed_surface';
+          if (surveyImageTool(tName) && captureRecipient(ai) !== captureRecipient(liveAi.current)) {
+            result = { error: 'The AI provider changed. Send the request again.' };
+          } else if (surveyImageTool(tName) && modelCaps?.image === false && !modelCaps.unverified) {
+            result = { error: 'This model does not read images. Tell the user to choose one that does in the AI settings.' };
+          } else if (toolImage && (surveyImageTool(tName) || tName === 'get_attention_areas' && ['reference', 'model'].includes(String(tArgs.detail)))) {
             result = { error: 'One image per turn. Request this image in your next tool call.' };
           } else if (batchRejected && !READ_ONLY_TOOLS.has(tName)) {
             result = { error: `Annulé car l'action précédente a été refusée par l'utilisateur. Motif : ${rejectionReason}` };
@@ -523,6 +566,7 @@ export default function ChatPanel({
             } catch (err) {
               // User rejected in validation dialog — surface as a tool error so the AI can react
               result = { error: err instanceof Error ? err.message : String(err) };
+              refused = true;
               if (!READ_ONLY_TOOLS.has(tName)) {
                 batchRejected = true;
                 rejectionReason = err instanceof Error ? err.message : String(err);
@@ -542,14 +586,15 @@ export default function ChatPanel({
           }
 
           // Images (capture_view, get_storey_floorplan…) travel as real images, not as base64 text.
+          if (filmed && (result as { error?: unknown } | null)?.error) refused = true;
           const detached = detachToolImage(compactChatToolResult(tName, result, lang));
           if (detached.image) {
-            if (tName === 'get_storey_plan_image' || tName === 'get_storey_floorplan') { planImage = detached.image; planStorey.current = focusStorey; }
-            else toolImage = detached.image;
+            if (tName === 'get_storey_plan_image' || tName === 'get_storey_floorplan') { planImage = detached.image; planStorey.current = focusStorey; toolImage = null; filmedImage = false; }
+            else { toolImage = detached.image; filmedImage = filmed; }
           }
           toolResultParts.push(tName === 'get_storey_floorplan' && detached.image ? planReceipt(detached.result) : `${tName}: ${JSON.stringify(detached.result)}`);
           // Area contents and crops belong to the live request only.
-          roundToolResults.push({ name: tName, args: tArgs, result: tName === 'get_attention_areas' && !(result as any)?.error ? { success: true } : result });
+          roundToolResults.push({ name: tName, args: tArgs, result: (surveyImageTool(tName) || tName === 'get_attention_areas') && !(result as any)?.error ? { success: true } : result });
           if (result && typeof result === 'object' && 'id' in result && !(result as any).error) {
             const id = (result as { id: string }).id;
             setTimeout(() => setSelection([id]), 100);
@@ -575,7 +620,9 @@ export default function ChatPanel({
       setMessages(m => {
         const copy = [...m];
         const last = copy[copy.length - 1];
-        if (!last.content && !last.thinking && !last.tools?.length) {
+        // The end of a very short answer can arrive before its streamed text.
+        if (!last.content && answer.trim()) copy[copy.length - 1] = { ...last, content: answer };
+        else if (!last.content && !last.thinking && !last.tools?.length) {
           copy[copy.length - 1] = { ...last, content: toolCalls.length ? (makeT(lang)("Done!")) : '…' };
         }
         return copy;
@@ -597,7 +644,7 @@ export default function ChatPanel({
       if (abortControllerRef.current === controller || !abortControllerRef.current) setRunningTool(null);
       if (abortControllerRef.current === controller) { abortControllerRef.current = null; setBusy(false); }
     }
-  }, [attention.state.areas, historyLoaded, saveHistory, messages, ai, items, catalogue, focusStorey, lang, selection, addItem, updateItem, deleteItems, injectIfc, setSelection, view2d, executeToolWithValidation]);
+  }, [projectId, attention.state.areas, historyLoaded, saveHistory, messages, ai, items, catalogue, focusStorey, lang, selection, addItem, updateItem, deleteItems, injectIfc, setSelection, view2d, executeToolWithValidation, modelCaps]);
 
   useEffect(() => {
     if (chatPrompt && !busy && !changingHistory && historyLoaded) {
@@ -769,7 +816,8 @@ export default function ChatPanel({
         className="chat-body"
         ref={bodyRef}
         onScroll={({ currentTarget }) => {
-          followLatest.current = currentTarget.scrollHeight - currentTarget.clientHeight - currentTarget.scrollTop <= 24;
+          followLatest.current = !movedUp(currentTarget, lastTop.current) && (followLatest.current || currentTarget.scrollHeight - currentTarget.clientHeight - currentTarget.scrollTop <= 24);
+          lastTop.current = currentTarget.scrollTop;
           setAtLatest(followLatest.current);
           try {
             localStorage.setItem(positionKey, followLatest.current ? 'bottom' : String(currentTarget.scrollTop));

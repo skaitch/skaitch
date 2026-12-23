@@ -162,11 +162,11 @@ async function startDesktopMcp(window: BrowserWindow, library: ProjectLibrary): 
         if (!calls.listening) throw new Error('Le serveur MCP est désactivé dans les paramètres de skAItch, ou l’éditeur n’est pas prêt.');
         return library.list();
       },
-      callRenderer: async (name, args) => {
+      callRenderer: async (name, args, remote) => {
         // External agents call tools here, outside the chat: the journal is the only trace.
         const started = Date.now();
         try {
-          const result = await calls.call(name, args);
+          const result = await calls.call(name, args, remote);
           diagnostics.write('mcp.call', mcpCallSummary(name, args, { result }, Date.now() - started));
           return result;
         } catch (error) {
@@ -320,6 +320,13 @@ app.whenReady().then(async () => {
   handle('survey:list', async () => needInbox().list());
   // Bytes cross the IPC bridge as base64 (results are passed as JSON).
   handle('survey:read-chunk', async (id: string, index: number) => Buffer.from(await needInbox().readChunk(String(id), Number(index))).toString('base64'));
+  handle('survey:read-revision', async (id: string) => Buffer.from(await needInbox().readRevision(String(id))).toString('base64'));
+  handle('survey:read-capture-file', async (surveyId: string, path: string) => {
+    const bytes = await needInbox().readCaptureFile(String(surveyId), String(path));
+    return bytes && Buffer.from(bytes).toString('base64');
+  });
+  handle('survey:remove-capture', async (surveyId: string, sessionId: string) => needInbox().removeCapture(String(surveyId), String(sessionId)));
+  handle('survey:remove-capture-image', async (surveyId: string, path: string) => needInbox().removeCaptureImage(String(surveyId), String(path)));
   handle('survey:remove', async (id: string) => needInbox().remove(String(id)));
   handle('survey:keys', async () => needInbox().listKeys());
   handle('survey:create-key', async (name: string) => needInbox().createKey(String(name ?? '')));

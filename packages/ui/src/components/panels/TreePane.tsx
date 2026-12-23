@@ -217,6 +217,7 @@ function CategoryIcon({ type }: { type: string }) {
     Window: 'M3.5 5.5h13v9h-13z M10 5.5v9M3.5 10h13',
     Stair: 'M2 18h4v-4h4v-4h4V6h4',
     Section: 'M2 10h16',
+    VirtualElement: 'M2 10h3M8.5 10h3M15 10h3',
     Slab: 'M3 4h14v12H3z',
     Roof: 'M2 11l8-7 8 7 M5 9v7h10V9',
     Furniture: 'M3 9h14v6H3z M5 9V7M15 9V7M4 15v2M16 15v2',
@@ -238,6 +239,7 @@ function getCategoryLabel(type: string, lang: string): string {
   const en: Record<string, string> = {
     Room: 'Rooms',
     Wall: 'Walls',
+    VirtualElement: 'Open sides',
     Door: 'Doors',
     Window: 'Windows',
     Stair: 'Escaliers', Section: 'Coupes',
@@ -549,7 +551,7 @@ export default function TreePane({
         groups[child.type].push(child);
       }
 
-      const categoryOrder = ['Room', 'Wall', 'Column', 'Door', 'Window', 'Slab', 'Roof', 'Stair', 'Chimney', 'Section', 'Furniture', 'Technical', 'Dimension', 'Marker', 'GenericElement'];
+      const categoryOrder = ['Room', 'Wall', 'VirtualElement', 'Column', 'Door', 'Window', 'Slab', 'Roof', 'Stair', 'Chimney', 'Section', 'Furniture', 'Technical', 'Dimension', 'Marker', 'GenericElement'];
       // Known categories first, then any other type so no element is left out of the tree.
       const sortedTypes = [...categoryOrder, ...Object.keys(groups).filter((t) => !categoryOrder.includes(t)).sort()].filter((t) => groups[t]?.length > 0);
 

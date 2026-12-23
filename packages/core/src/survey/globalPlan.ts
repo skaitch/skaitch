@@ -1,5 +1,5 @@
 import type { SurveyLevel, SurveyRoom, SurveyWarning } from './surveyFile.js';
-import { linkedFaces, wallLinks } from './surveyFile.js';
+import { linkedFaces, sideThickness, wallLinks } from './surveyFile.js';
 import { tr } from './lang.js';
 import { referenceRoom } from './placement.js';
 
@@ -59,7 +59,7 @@ export function globalPlan(level: SurveyLevel, tolerance = TOLERANCE_M): GlobalP
     const len = Math.hypot(b1[0] - a1[0], b1[1] - a1[1]) || 1;
     const n: Pt = [(b1[1] - a1[1]) / len, -(b1[0] - a1[0]) / len];
     const dist = (p: Pt) => (p[0] - a1[0]) * n[0] + (p[1] - a1[1]) * n[1];
-    const gap = Math.max(Math.abs(dist(a2) - wall.thickness_m), Math.abs(dist(b2) - wall.thickness_m));
+    const gap = Math.max(Math.abs(dist(a2) - sideThickness(wall)), Math.abs(dist(b2) - sideThickness(wall)));
     if (gap > tolerance) {
       discrepancies.push({
         roomId: room.id, wallIds: [wall.id, other.id],

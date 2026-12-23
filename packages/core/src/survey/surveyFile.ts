@@ -26,12 +26,22 @@ export const SURVEY_FORMAT = 'skaitch-survey';
  *   7  technical points positioned by wall elevation cotes
  *   8  furniture positioned on the room plan
  *   9  structure models in the furniture list: columns, chimneys and stoves (SURVEY_STRUCTURE_MODELS)
+ *  10  room captures (ADR 0024): references only, their files travel beside the survey
+ *  11  open sides (ADR 0026): a side of a room where nothing is built
  */
-export const SURVEY_FORMAT_VERSION = 9;
+export const SURVEY_FORMAT_VERSION = 11;
+/** Version written: a survey without open sides or room captures stays readable by skAItch versions before them. */
+export const surveyFormatOf = (survey: Survey) => {
+  const rooms = survey.levels.flatMap(l => l.rooms);
+  return rooms.some(r => r.walls.some(w => w.open)) ? 11 : rooms.some(r => r.capture) ? 10 : 9;
+};
 export const SURVEY_EXTENSION = '.skaitch-survey';
 export const SURVEY_MIME = 'application/vnd.skaitch-survey+zip';
 /** Sending to the account (ADR 0011): the file travels in pieces of this size, resumable one by one. */
 export const SURVEY_UPLOAD_CHUNK = 700 * 1024;
+/** Sending file by file (ADR 0025): what the phone lists, and what the receiver answers it still lacks. */
+export interface SentFile { path: string; sha256: string; bytes: number }
+export interface MissingFile { sha256: string; received: number[] }
 
 const MAX_UNPACKED_BYTES = 256 * 1024 * 1024;
 
@@ -62,7 +72,17 @@ export interface SurveyWall {
   links?: FaceLink[];
   /** Aligned faces: walls of other rooms that continue this one, on the same line. */
   alignments?: FaceAlignment[];
+  /**
+   * Open side (ADR 0026): a limit of the room where nothing is built. `thickness_m` is then the
+   * former wall's, kept for turning the side back into a wall: read it with `sideThickness`.
+   */
+  open?: true;
 }
+
+/** Thickness of a side: nothing is built on an open one. */
+export const sideThickness = (wall: SurveyWall) => (wall.open ? 0 : wall.thickness_m);
+/** An open side's thickness is known without measuring it. */
+export const thicknessKnown = (wall: SurveyWall) => !!wall.open || wall.thicknessStatus === 'measured';
 
 /**
  * Aligned face: a face of another room that continues this face, the inner faces running the same
@@ -79,7 +99,8 @@ export interface FaceAlignment {
 /**
  * Link to the opposite face of the same physical wall, in a room of the same level.
  * The two faces run in opposite directions; `offset_m` is where the other face ends,
- * measured along this face from its start (0 when both faces start and end together).
+ * measured along this face from its start (0 when both faces start and end together). Both sides
+ * are negative when each face runs past the other one's start: only part of each is common.
  */
 export interface FaceLink {
   roomId: string;
@@ -221,9 +242,31 @@ export interface SurveyRoom {
   diagonals?: SurveyDiagonal[];
   angles?: SurveyAngle[];
   photos?: SurveyPhoto[];
+  /** Room capture (ADR 0024). */
+  capture?: SurveyRoomCapture;
   /** Frozen room: refused by every edit until it is unfrozen, so it is not changed by mistake. */
   frozen?: boolean;
 }
+
+/**
+ * Room capture: one or more filming sessions, each aligned on its own two corners. Only references:
+ * images, positions and tiles are in the session's own files (see captureFile), which may be absent.
+ */
+export interface SurveyRoomCapture { sessions: CaptureSession[] }
+export interface CaptureSession { id: string; startedAt: string; images: number }
+
+/** Description of a session (RoomCapture); its images are beside it, in `images/`. */
+export const captureFile = (id: string) => `captures/${id}/capture.json`;
+export const captureImageFile = (id: string, image: string) => `captures/${id}/${image}`;
+export const CAPTURE_FILE = /^captures\/[A-Za-z0-9_-]+\/(capture\.json|images\/[A-Za-z0-9_-]+\.jpg)$/;
+const CAPTURE_ID = /^[A-Za-z0-9_-]+$/;
+
+/** The same survey without its room captures, for a file or a receiver that does not take them. */
+export function withoutCaptures(survey: Survey): Survey {
+  return { ...survey, levels: survey.levels.map(l => ({ ...l, rooms: l.rooms.map(({ capture: _, ...room }) => room) })) };
+}
+
+export const captureSessions = (survey: Pick<Survey, 'levels'>) => survey.levels.flatMap(l => l.rooms.flatMap(r => r.capture?.sessions ?? []));
 
 /** Surface a photo documents: a wall face of the room, its floor or its ceiling. */
 export type SurveySurface = { kind: 'wall'; wallId: string } | { kind: 'floor' } | { kind: 'ceiling' };
@@ -371,6 +414,10 @@ const MIGRATIONS: Record<number, (survey: unknown) => unknown> = {
   7: survey => survey,
   // v8 → v9: furniture entries may use a structure model (column, chimney).
   8: survey => survey,
+  // v9 → v10: rooms may refer to a room capture.
+  9: survey => survey,
+  // v10 → v11: a side may be open; without the field it is a wall.
+  10: survey => survey,
 };
 
 /** Brings survey content saved by an older version up to date (files, or the app's local storage). */
@@ -458,6 +505,7 @@ function validateRoom(room: unknown, where: string): asserts room is SurveyRoom 
     if (typeof wall.locked !== 'boolean') fail(`${w} : verrouillage manquant.`);
     if (!isNum(wall.thickness_m) || wall.thickness_m <= 0) fail(tr(`${w} : épaisseur invalide.`, `${w}: invalid thickness.`));
     if (wall.thicknessStatus !== 'measured' && wall.thicknessStatus !== 'estimated') fail(tr(`${w} : statut d'épaisseur inconnu.`, `${w}: unknown thickness status.`));
+    if (wall.open !== undefined && wall.open !== true) fail(tr(`${w} : côté ouvert invalide.`, `${w}: invalid open side.`));
     if (wall.name !== undefined && typeof wall.name !== 'string') fail(tr(`${w} : nom invalide.`, `${w}: invalid name.`));
     const badLink = (l: unknown) => !isObj(l) || !isStr(l.roomId) || !isStr(l.wallId) || !isNum(l.offset_m)
       || (l.offsetStatus !== undefined && l.offsetStatus !== 'measured' && l.offsetStatus !== 'estimated');
@@ -496,6 +544,11 @@ function validateRoom(room: unknown, where: string): asserts room is SurveyRoom 
       if (!isObj(an) || !isStr(an.id) || !(note || measure)) fail(tr(`${at} : annotation invalide sur la photo « ${ph.id} ».`, `${at}: invalid annotation on photo “${ph.id}”.`));
     }
   }
+  if (room.capture !== undefined) {
+    const sessions = isObj(room.capture) ? room.capture.sessions : null;
+    if (!Array.isArray(sessions) || !sessions.length || sessions.some(s => !isObj(s) || !isStr(s.id) || !CAPTURE_ID.test(s.id) || !isStr(s.startedAt) || !Number.isInteger(s.images) || (s.images as number) < 1)
+      || new Set(sessions.map(s => s.id)).size !== sessions.length) fail(tr(`${at} : captation invalide.`, `${at}: invalid room capture.`));
+  }
   if (room.technicalPoints !== undefined) {
     const pointIds = new Set<string>();
     if (!Array.isArray(room.technicalPoints)) fail(tr(`${at} : liste des points techniques invalide.`, `${at}: invalid technical point list.`));
@@ -516,6 +569,12 @@ function validateRoom(room: unknown, where: string): asserts room is SurveyRoom 
       furnitureIds.add(entry.id);
     }
   }
+  const open = new Set((room.walls as SurveyWall[]).filter(w => w.open).map(w => w.id));
+  const carried = [
+    ...((room.openings ?? []) as { wallId?: string }[]).map(o => o?.wallId), ...((room.technicalPoints ?? []) as SurveyTechnicalPoint[]).map(p => p.wallId),
+    ...((room.photos ?? []) as SurveyPhoto[]).map(p => (p.surface.kind === 'wall' ? p.surface.wallId : undefined)),
+  ].find(id => id !== undefined && open.has(id));
+  if (carried) fail(tr(`${at} : un côté ouvert (« ${carried} ») porte une ouverture, un point technique ou une photo.`, `${at}: an open side (“${carried}”) carries an opening, a technical point or a photo.`));
   if (room.openings === undefined) return;
   if (!Array.isArray(room.openings)) fail(tr(`${at} : liste des ouvertures invalide.`, `${at}: invalid opening list.`));
   const walls = room.walls as SurveyWall[];
@@ -583,6 +642,7 @@ export function validateSurvey(survey: unknown): asserts survey is Survey {
         const other = rooms.find(r => r.id === link.roomId)?.walls.find(w => w.id === link.wallId);
         if (!other || !wallLinks(other).some(b => b.roomId === room.id && b.wallId === wall.id))
           fail(tr(`Pièce « ${room.name} », mur « ${wall.id} » : la face liée est introuvable ou ne pointe pas en retour.`, `Room “${room.name}”, wall “${wall.id}”: the linked face is missing or does not point back.`));
+        if (!!other.open !== !!wall.open) fail(tr(`Pièce « ${room.name} », mur « ${wall.id} » : un côté ouvert est lié à un mur.`, `Room “${room.name}”, wall “${wall.id}”: an open side is linked to a wall.`));
         if (other === wall) fail(tr(`Pièce « ${room.name} » : un mur ne peut pas être lié à lui-même.`, `Room “${room.name}”: a wall cannot be linked to itself.`));
         const key = `${link.roomId}/${link.wallId}`;
         if (seen.has(key)) fail(tr(`Pièce « ${room.name} », mur « ${wall.id} » : lien en double.`, `Room “${room.name}”, wall “${wall.id}”: duplicate link.`));
@@ -716,7 +776,7 @@ export function surveyWarnings(survey: Survey, tolerance = TOLERANCE_M): SurveyW
       const [x1, y1] = room.polygon[wall.from];
       const [x2, y2] = room.polygon[wall.to];
       const drawn = Math.hypot(x2 - x1, y2 - y1);
-      for (const link of linkedFaces(level, wall)) if (Math.abs(link.wall.thickness_m - wall.thickness_m) > 1e-9 && room.id < link.room.id)
+      for (const link of linkedFaces(level, wall)) if (Math.abs(sideThickness(link.wall) - sideThickness(wall)) > 1e-9 && room.id < link.room.id)
         warnings.push({ roomId: room.id, wallIds: [wall.id, link.wall.id], message: tr(`${room.name} : les deux faces d'un mur partagé ont des épaisseurs différentes.`, `${room.name}: the two faces of a shared wall have different thicknesses.`) });
       if (Math.abs(drawn - wall.length_m) > tolerance) {
         const opposite = isAssumedRectangle(room) ? room.walls.find(o => o.from === (wall.from + 2) % 4) : undefined;
@@ -749,49 +809,38 @@ export function surveyWarnings(survey: Survey, tolerance = TOLERANCE_M): SurveyW
   return warnings.filter(w => { const k = [...w.wallIds].sort().join('|'); if (seen.has(k)) return false; seen.add(k); return true; });
 }
 
+/** Area of a room inside its faces (m²). */
+export const roomArea = (room: SurveyRoom) => signedArea(room.polygon);
+
+/** Rooms joined by linked open sides (an open kitchen and its living room), groups of two or more, with their combined area. */
+export function openGroups(level: SurveyLevel): { rooms: SurveyRoom[]; area_m2: number }[] {
+  const seen = new Set<string>();
+  return level.rooms.flatMap(first => {
+    if (seen.has(first.id)) return [];
+    seen.add(first.id);
+    const rooms = [first];
+    for (const room of rooms) for (const wall of room.walls) if (wall.open) for (const { room: other } of linkedFaces(level, wall))
+      if (!seen.has(other.id)) { seen.add(other.id); rooms.push(other); }
+    return rooms.length > 1 ? [{ rooms, area_m2: rooms.reduce((sum, r) => sum + roomArea(r), 0) }] : [];
+  });
+}
+
 /** Every photo file a survey references. */
 export const surveyPhotoFiles = (survey: Survey) => survey.levels.flatMap(l => l.rooms.flatMap(r => (r.photos ?? []).map(p => p.file)));
 
-/** Writes the archive; `photos` holds the JPEG bytes of every referenced photo, by file path. */
-export function writeSurveyFile(survey: Survey, appVersion: string, photos: Record<string, Uint8Array> = {}): Uint8Array {
+/** The two documents of a survey, whether packed in an archive or sent one by one. */
+export function surveyDocuments(survey: Survey, appVersion: string): Record<'manifest.json' | 'survey.json', Uint8Array> {
   validateSurvey(survey);
-  const manifest: Manifest = { format: SURVEY_FORMAT, formatVersion: SURVEY_FORMAT_VERSION, appVersion };
-  const files: Record<string, Uint8Array> = {
-    'manifest.json': strToU8(JSON.stringify(manifest, null, 2)),
-    'survey.json': strToU8(JSON.stringify(survey)),
-  };
-  for (const file of surveyPhotoFiles(survey)) {
-    if (!photos[file]) throw new SurveyFileError(`Photo manquante : ${file}.`);
-    // Already compressed: stored, not deflated again.
-    files[file] = photos[file];
-  }
-  return zipSync(Object.fromEntries(Object.entries(files).map(([k, v]) => [k, k.endsWith('.jpg') ? [v, { level: 0 }] : v])) as never);
+  const manifest: Manifest = { format: SURVEY_FORMAT, formatVersion: surveyFormatOf(survey), appVersion };
+  return { 'manifest.json': strToU8(JSON.stringify(manifest, null, 2)), 'survey.json': strToU8(JSON.stringify(survey)) };
 }
 
-export function readSurveyFile(bytes: Uint8Array): Survey {
-  return readSurveyArchive(bytes).survey;
-}
-
-/** Reads the survey and its photos (JPEG bytes by file path). */
-export function readSurveyArchive(bytes: Uint8Array): { survey: Survey; photos: Record<string, Uint8Array> } {
-  let files: Record<string, Uint8Array>;
-  let total = 0;
-  try {
-    files = unzipSync(bytes, {
-      filter: f => {
-        total += f.originalSize;
-        if (total > MAX_UNPACKED_BYTES) throw new SurveyFileError(tr('Fichier relevé trop volumineux.', 'Survey file too large.'));
-        return f.name === 'manifest.json' || f.name === 'survey.json' || PHOTO_FILE.test(f.name);
-      },
-    });
-  } catch (e) {
-    if (e instanceof SurveyFileError) throw e;
-    fail(tr("Ce fichier n'est pas un fichier relevé lisible.", 'This file is not a readable survey file.'));
-  }
+/** Reads those two documents; throws SurveyFileError with a user-facing message. */
+export function readSurveyDocuments(files: Record<string, Uint8Array | undefined>): Survey {
   let manifest: unknown, survey: unknown;
   try {
-    manifest = JSON.parse(strFromU8(files['manifest.json']));
-    survey = JSON.parse(strFromU8(files['survey.json']));
+    manifest = JSON.parse(strFromU8(files['manifest.json']!));
+    survey = JSON.parse(strFromU8(files['survey.json']!));
   } catch {
     fail(tr("Ce fichier n'est pas un fichier relevé lisible.", 'This file is not a readable survey file.'));
   }
@@ -799,6 +848,49 @@ export function readSurveyArchive(bytes: Uint8Array): { survey: Survey; photos: 
     fail(tr("Ce fichier n'est pas un fichier relevé skAItch.", 'This file is not a skAItch survey file.'));
   survey = migrateSurvey(survey, manifest.formatVersion as number);
   validateSurvey(survey);
+  return survey;
+}
+
+/** Packs files already in survey form; JPEGs are stored, not deflated again. */
+export function packSurveyFiles(files: Record<string, Uint8Array>): Uint8Array {
+  return zipSync(Object.fromEntries(Object.entries(files).map(([k, v]) => [k, k.endsWith('.jpg') ? [v, { level: 0 }] : v])) as never);
+}
+
+/** Writes the archive; `photos` holds the JPEG bytes of every referenced photo, by file path. */
+export function writeSurveyFile(survey: Survey, appVersion: string, photos: Record<string, Uint8Array> = {}): Uint8Array {
+  const files: Record<string, Uint8Array> = surveyDocuments(survey, appVersion);
+  for (const file of surveyPhotoFiles(survey)) {
+    if (!photos[file]) throw new SurveyFileError(`Photo manquante : ${file}.`);
+    files[file] = photos[file];
+  }
+  return packSurveyFiles(files);
+}
+
+export function readSurveyFile(bytes: Uint8Array): Survey {
+  return readSurveyArchive(bytes).survey;
+}
+
+/**
+ * Reads the survey and its photos (JPEG bytes by file path). Room captures are only referenced:
+ * their files are not read here, and their absence never prevents an import.
+ */
+export function readSurveyArchive(bytes: Uint8Array): { survey: Survey; photos: Record<string, Uint8Array> } {
+  let files: Record<string, Uint8Array>;
+  let total = 0;
+  try {
+    files = unzipSync(bytes, {
+      filter: f => {
+        if (f.name !== 'manifest.json' && f.name !== 'survey.json' && !PHOTO_FILE.test(f.name)) return false;
+        total += f.originalSize;
+        if (total > MAX_UNPACKED_BYTES) throw new SurveyFileError(tr('Fichier relevé trop volumineux.', 'Survey file too large.'));
+        return true;
+      },
+    });
+  } catch (e) {
+    if (e instanceof SurveyFileError) throw e;
+    fail(tr("Ce fichier n'est pas un fichier relevé lisible.", 'This file is not a readable survey file.'));
+  }
+  const survey = readSurveyDocuments(files);
   const photos: Record<string, Uint8Array> = {};
   for (const file of surveyPhotoFiles(survey)) {
     if (!files[file]) fail(tr(`Ce relevé référence une photo absente de l'archive (${file}).`, `This survey refers to a photo missing from the archive (${file}).`));
@@ -817,6 +909,8 @@ export interface StoreySurvey {
   defaults?: SurveyDefaults;
   /** Reduced copies of the level's photos (data URLs, 1024 px at most), by photo id. */
   photos?: Record<string, string>;
+  /** Photos and films (session ids) deleted from the project: importing the survey again leaves them out. */
+  removedPhotos?: string[];
 }
 
 export function pointInPolygon([x, y]: [number, number], polygon: [number, number][]) {

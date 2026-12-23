@@ -252,3 +252,36 @@ it.each(['create_roof', 'update_element'])('restores attached walls when a %s pr
     if (before.roof) expect(items.roof.geom).toEqual(before.roof.geom);
   } finally { confirmations.capture = false; confirmations.queue = []; }
 });
+
+it.each(['chat', 'external'] as const)('uses the temporary validation setting for %s and checks expiry per command', async source => {
+  confirmations.capture = true;
+  confirmations.queue = [];
+  const handlers = {
+    items: { s: { id: 's', type: 'Storey' } } as any, catalogue: [], focusStorey: 's', activeProjectId: 'p', uid: 'u',
+    alwaysValidate: true, validationOverride: { enabled: false, until: Date.now() + 60_000 },
+    addItem: vi.fn(), updateItem: vi.fn(), deleteItems: vi.fn(),
+  };
+  const { execute } = useMcpBridge(handlers, false);
+  const call = (force = false) => execute('resolve_room_proposals', { storey_id: 's' }, force, undefined, false, source);
+  const rejectNext = async (result: Promise<unknown>) => {
+    expect(confirmations.queue).toHaveLength(1);
+    confirmations.queue.shift().reject('cancel');
+    await expect(result).rejects.toThrow('cancel');
+  };
+  try {
+    await expect(call()).resolves.toMatchObject({ error: expect.any(String) });
+    expect(confirmations.queue).toHaveLength(0);
+    await rejectNext(call(true));
+    handlers.validationOverride.until = Date.now() - 1;
+    await rejectNext(call());
+    handlers.alwaysValidate = false;
+    handlers.validationOverride = { enabled: true, until: Date.now() + 60_000 };
+    await rejectNext(call());
+    handlers.validationOverride.until = Date.now() - 1;
+    await expect(call()).resolves.toMatchObject({ error: expect.any(String) });
+    expect(handlers.updateItem).not.toHaveBeenCalled();
+  } finally {
+    confirmations.capture = false;
+    confirmations.queue = [];
+  }
+});

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildEmpty } from '@skaitch/core/data/starter';
-import { applyAssociation, proposeAssociation } from '@skaitch/core/survey/association';
+import { applyAssociation, proposeAssociation, withoutPhotos } from '@skaitch/core/survey/association';
 import { reconstructStorey } from '@skaitch/core/survey/reconstruct';
 import type { Survey } from '@skaitch/core/survey/surveyFile';
 
@@ -57,5 +57,29 @@ describe('level association', () => {
     expect((r.items[storey.id] as any).survey.level.id).toBe('r1');
     expect(() => applyAssociation(items, survey, buildingId, [{ levelId: 'rdc', target: storey.id }, { levelId: 'r1', target: storey.id }]))
       .toThrow(/même étage/);
+  });
+
+  it('leaves out a photo deleted from the project when the survey is imported again', () => {
+    const { items, storey, buildingId } = project();
+    const photo = (id: string) => ({ id, file: `photos/${id}.jpg`, surface: { kind: 'floor' as const }, takenAt: '', width: 1, height: 1 });
+    const filmed: Survey = { ...survey, levels: [{ ...survey.levels[0], rooms: [{ ...room('salon'), photos: [photo('a'), photo('b')] }] }] };
+    const load = (from: typeof items, target: string) => applyAssociation(from, filmed, buildingId, [{ levelId: 'rdc', target }], 1000, { a: 'data:a', b: 'data:b' });
+    const first = load(items, storey.id).items, attached = (first[storey.id] as any).survey;
+    const cleaned = { ...first, [storey.id]: { ...first[storey.id], survey: withoutPhotos(attached, ['a']) } } as typeof items;
+    const again = load(cleaned, 'new'), kept = (again.items[again.storeyIds[0]] as any).survey;
+    expect(kept.photos).toEqual({ b: 'data:b' });
+    expect(kept.level.rooms[0].photos.map((p: any) => p.id)).toEqual(['b']);
+    expect(attached.photos).toEqual({ a: 'data:a', b: 'data:b' });
+  });
+
+  it('leaves out a film deleted from the project, but takes a new one', () => {
+    const { items, storey, buildingId } = project();
+    const session = (id: string) => ({ id, startedAt: '', images: 3 });
+    const load = (from: typeof items, id: string) => (applyAssociation(from, { ...survey, levels: [{ ...survey.levels[0], rooms: [{ ...room('salon'), capture: { sessions: [session(id)] } }] }] }, buildingId, [{ levelId: 'rdc', target: storey.id }], 1000).items);
+    const first = load(items, 'cap_1'), attached = (first[storey.id] as any).survey;
+    const cleaned = { ...first, [storey.id]: { ...first[storey.id], survey: withoutPhotos(attached, ['cap_1']) } } as typeof items;
+    const film = (i: typeof items) => (i[storey.id] as any).survey.level.rooms[0].capture;
+    expect([film(first).sessions.length, film(cleaned), film(load(cleaned, 'cap_1'))]).toEqual([1, undefined, undefined]);
+    expect(film(load(cleaned, 'cap_2')).sessions).toEqual([session('cap_2')]);
   });
 });

@@ -1,4 +1,5 @@
 import { createStore, del, delMany, entries, get, keys, set } from 'idb-keyval';
+import { deleteSurveyCaptures } from './captures';
 import { migrateSurvey, SURVEY_FORMAT_VERSION, type Survey } from '@skaitch/core/survey/surveyFile';
 
 /** Local, offline storage of surveys (IndexedDB inside the web view; survives app restarts). */
@@ -45,8 +46,9 @@ export function saveLocks(surveyId: string, locks: PlanLocks) {
   } catch { /* local storage is unavailable */ }
 }
 
-/** Deleting a survey deletes its photos too. */
+/** Deleting a survey deletes its photos and room captures too. */
 export async function deleteSurvey(id: string) {
+  await deleteSurveyCaptures(id);
   const photoKeys = (await keys<string>(photoStore)).filter(k => k.startsWith(`${id}/`));
   await delMany(photoKeys, photoStore);
   await del(id, store);

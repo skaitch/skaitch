@@ -57,6 +57,10 @@ contextBridge.exposeInMainWorld('skaitchDesktop', {
   survey: {
     list: () => call('survey:list'),
     readChunk: (id: string, index: number) => call('survey:read-chunk', id, index),
+    readRevision: (id: string) => call('survey:read-revision', id),
+    readCaptureFile: (surveyId: string, path: string) => call('survey:read-capture-file', surveyId, path),
+    removeCaptureImage: (surveyId: string, path: string) => call('survey:remove-capture-image', surveyId, path),
+    removeCapture: (surveyId: string, sessionId: string) => call('survey:remove-capture', surveyId, sessionId),
     remove: (id: string) => call('survey:remove', id),
     keys: () => call('survey:keys'),
     createKey: (name: string) => call('survey:create-key', name),

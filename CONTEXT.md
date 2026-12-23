@@ -97,7 +97,7 @@ The saved AI conversations associated with a single project.
 ## Survey
 
 **Survey** (relevé):
-Everything observed and typed on site for a storey (rooms, walls, cotes, openings, existing technical points, photos, annotations); it is the source of truth for measurements and is used to rebuild the model.
+Everything observed and typed on site for a storey (rooms, walls, cotes, openings, existing technical points, photos, annotations, room captures); it is the source of truth for measurements and is used to rebuild the model.
 
 **Survey app** (application Survey):
 Dedicated mobile app to capture a survey on site, offline; it shares the survey model with the editor.
@@ -118,7 +118,7 @@ Level created in the Survey app, independently of any skAItch project; a survey 
 Explicit, reversible link between a survey level and a skAItch storey, made at import; a storey's Survey tab shows the survey level associated with it.
 
 **Survey file** (fichier relevé):
-Self-contained archive (versioned data and photos) produced by the Survey app and imported in the Survey tab; it is the exchange contract of a survey, whatever the transport.
+Self-contained archive (versioned data, photos and room captures) produced by the Survey app and imported in the Survey tab; it is the exchange contract of a survey, whatever the transport.
 
 **Reconstruction**:
 Creation or update of a storey's BIM elements from its survey level; it never touches elements that do not come from the survey.
@@ -139,7 +139,10 @@ Wall thickness, measured (for example at a door jamb) or estimated; used to go f
 Room shape completed by an explicit hypothesis (for example a rectangle's right angles) for lack of measurements; it stays marked as such until a measurement confirms it.
 
 **Linked faces** (faces liées):
-Two wall faces of neighbouring rooms that are the two sides of one physical wall, over a common stretch; each face keeps its face length, and reconstruction produces a single wall. A face can be linked to several faces, over stretches that do not overlap.
+Two wall faces of neighbouring rooms that are the two sides of one physical wall, over a common stretch; each face keeps its face length, and reconstruction produces a single wall. A face can be linked to several faces, over stretches that do not overlap. Two open sides are linked the same way, on one line and with no wall between them.
+
+**Open side** (côté ouvert):
+Side of a room, surveyed or drawn, where nothing is built, such as between an open kitchen and the living room; it has a length but no thickness, carries no opening, technical point or wall photo, and reconstruction builds no wall there but one IfcVirtualElement, shared by the rooms it separates. A lintel, a half-height wall or a bar is built, so its side stays a wall.
 
 **Aligned faces** (murs dans le prolongement):
 Two inner wall faces of different rooms on the same line and running the same way, as one wall continuing past a partition (a façade along two rooms); a measured set-back may separate the two lines. They fix how the rooms are turned and how far out they lie, and complete a link whose offset is not measured.
@@ -175,7 +178,7 @@ The single measurement the app asks for to unblock a room's geometry or placemen
 Room the user has locked against any change (cotes, drawing, openings, photos, position, deletion) until it is unfrozen; unrelated to a locked (measured) wall length.
 
 **Sending to the account** (envoi au compte):
-Upload of a survey file from the Survey app to the user's web account; each send is a revision, nothing is merged. The account stays optional.
+Upload of a survey from the Survey app to the user's web account; each send is a complete revision, but only what the account lacks is transferred, and nothing is merged. The account stays optional.
 
 **Survey reliability** (fiabilité relevé):
 Summary level carried by each BIM element produced by the survey: measured, partly estimated, assumed, or modified in skAItch. Computed from the survey at reconstruction; the per-value detail stays in the survey.
@@ -185,3 +188,31 @@ Survey reliability of an element changed by hand since the last reconstruction; 
 
 **Previous survey elements** (éléments d'un relevé précédent):
 Elements a storey received from another survey than the one now attached; the next reconstruction asks whether to delete them or keep them as ordinary elements, never both kept and followed.
+
+**Room capture** (captation de pièce):
+Set of posed images taken by walking through a surveyed room; it documents the room's finishes and objects and never changes its cotes.
+_Avoid_: Video, scan, 3D scan
+
+**Posed image** (image située):
+Still image of a room capture, kept with the camera's position and orientation when it was taken.
+_Avoid_: Frame, photo (a photo documents one chosen surface and has no position)
+
+**Capture alignment** (calage):
+Correspondence between a room capture and the surveyed room, set by aiming at two of the room's corners; it tells which surfaces each posed image shows.
+_Avoid_: Calibration, plan alignment (which concerns background plans)
+
+**Capture tile** (tuile):
+Portion of a wall face, floor or ceiling shown during a room capture as covered or still to cover. A tile left uncovered means "not seen", never "nothing there".
+
+**Surface finish** (revêtement):
+What visibly covers a wall face, a floor or a ceiling (paint, wallpaper, tiles, parquet), described by its nature, colour and pattern. Each surface has at most one main finish; the two faces of one wall have their own.
+_Avoid_: Texture, material
+
+**Finish zone** (zone de revêtement):
+Rectangle of a surface whose finish replaces the main one, such as a tiled splashback on a painted wall.
+
+**Furniture proposal** (meuble proposé):
+Piece of furniture recognised on a room capture, waiting for the user to accept or refuse it. It is not part of the model until accepted.
+
+**Room overview** (vue d'ensemble):
+Plan of a filmed room with where its images were taken from, beside a choice of those images. The cotes frame it; the contents it helps to place are approximate.

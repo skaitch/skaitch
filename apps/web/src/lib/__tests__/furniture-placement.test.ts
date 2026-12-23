@@ -98,3 +98,25 @@ it('inherits the orientation of a reused built-in icon for legacy custom models'
   expect(geom.rotation).toBeCloseTo(0);
   expect(geom.y + geom.d).toBeCloseTo(0);
 });
+
+it('stays against its wall when resized, however it is turned', () => {
+  for (const facing_point of [[2, 0], [5, 3], [-1, 3], [2, 6], [4, 5]]) {
+    const unit = { catalogue_id: 'cuisine-meuble-bas', point: [2, 3], anchor: 'back', facing_point };
+    const small = furniturePlacement(unit, {}, 's', BUILTIN_CATALOGUE), wide = furniturePlacement({ width: 1.2, depth: 0.7 }, {}, 's', BUILTIN_CATALOGUE, small);
+    const direct = furniturePlacement({ ...unit, width: 1.2, depth: 0.7 }, {}, 's', BUILTIN_CATALOGUE);
+    for (const key of ['x', 'y', 'w', 'd', 'rotation'] as const) expect(wide.geom[key], key).toBeCloseTo(direct.geom[key]);
+  }
+});
+
+it.each([
+  ['cuisine-hotte-murale', 1.60], ['cuisine-hotte-ilot', 1.60],
+  ['cuisine-plan-travail-lineaire', 0.85], ['cuisine-plan-travail-ilot', 0.85],
+] as const)('places %s above the floor and preserves explicit heights', (id, elevation) => {
+  const args = { catalogue_id: id, point: [1, 2] };
+  const piece = furniturePlacement(args, {}, 's', BUILTIN_CATALOGUE);
+  expect(piece.category).toBe('Équipements');
+  expect(piece.geom.elevation).toBe(elevation);
+  const adjusted = furniturePlacement({ elevation: 1.1 }, {}, 's', BUILTIN_CATALOGUE, piece);
+  expect(furniturePlacement({ width: 1 }, {}, 's', BUILTIN_CATALOGUE, adjusted).geom.elevation).toBe(1.1);
+  expect(furniturePlacement({ ...args, elevation: 0 }, {}, 's', BUILTIN_CATALOGUE).geom.elevation ?? 0).toBe(0);
+});

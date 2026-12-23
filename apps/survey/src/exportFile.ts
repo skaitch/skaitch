@@ -2,7 +2,7 @@ import { Capacitor } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { loadPhoto } from './storage';
-import { SURVEY_EXTENSION, SURVEY_MIME, writeSurveyFile, type Survey } from '@skaitch/core/survey/surveyFile';
+import { SURVEY_EXTENSION, SURVEY_MIME, withoutCaptures, writeSurveyFile, type Survey } from '@skaitch/core/survey/surveyFile';
 
 export const APP_VERSION = '0.12.0';
 
@@ -17,7 +17,7 @@ export function fileName(survey: Survey) {
   return `${slug}${SURVEY_EXTENSION}`;
 }
 
-/** The survey file of a survey, photos included (ADR 0010): what is exported and what is sent. */
+/** The survey file of a survey, photos included (ADR 0010): what is exported, and sent to receivers that take a single file. */
 export async function buildSurveyFile(survey: Survey): Promise<Uint8Array> {
   // Photos stored apart are packed into the archive.
   const photos: Record<string, Uint8Array> = {};
@@ -26,7 +26,8 @@ export async function buildSurveyFile(survey: Survey): Promise<Uint8Array> {
     if (!blob) throw new Error(`Photo introuvable sur l'appareil : ${p.file}.`);
     photos[p.file] = new Uint8Array(await blob.arrayBuffer());
   }
-  return writeSurveyFile(survey, APP_VERSION, photos);
+  // Room captures would not fit in memory with the rest: they are only sent file by file (ADR 0025).
+  return writeSurveyFile(withoutCaptures(survey), APP_VERSION, photos);
 }
 
 /** Exports the survey file: share sheet on a phone, download in a browser. */

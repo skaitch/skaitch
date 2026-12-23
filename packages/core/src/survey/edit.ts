@@ -1,4 +1,4 @@
-import { surveyDefaults, wallLinks, isLinked, linkedFaces, linkStretch, type SurveyDefaults, isAssumedRectangle, isSimplePolygon, signedArea, openingProblem, OPENING_OPERATIONS, type MeasureSource, type OpeningKind, type Survey, type FaceLink, type FaceAlignment, type SurveyOpening, type SurveyRoom, type SurveyWall, type SurveyPhoto, type SurveySurface, type SurveyTechnicalPoint } from './surveyFile.js';
+import { surveyDefaults, wallLinks, isLinked, linkedFaces, linkStretch, type SurveyDefaults, isAssumedRectangle, isSimplePolygon, signedArea, openingProblem, OPENING_OPERATIONS, type MeasureSource, type OpeningKind, type Survey, type FaceLink, type FaceAlignment, type SurveyOpening, type SurveyRoom, type SurveyWall, type SurveyPhoto, type SurveySurface, type SurveyTechnicalPoint, type CaptureSession } from './surveyFile.js';
 import { TECHNICAL_CATALOGUE } from '../data/technicalCatalogue.js';
 import { validSurveyFurniture, type SurveyFurniture } from './surveyFile.js';
 import { roomGroups } from './globalPlan.js';
@@ -60,6 +60,7 @@ function checkFreeStretch(level: Survey['levels'][number], wall: SurveyWall, lo:
   }
 }
 
+const openSideError = () => new Error(tr('Ce côté est ouvert : il n’y a pas de mur ici.', 'This side is open: there is no wall here.'));
 const frozenError = (room: SurveyRoom) => new Error(tr(`« ${room.name} » est figée : défigez-la pour la modifier.`, `“${room.name}” is frozen: unfreeze it to change it.`));
 
 function mapRoom(survey: Survey, roomId: string, f: (room: SurveyRoom) => SurveyRoom, now: Date, evenFrozen = false): Survey {
@@ -234,6 +235,8 @@ export function makeRectangle(survey: Survey, roomId: string, now = new Date()):
   const groups = [0, 1, 2, 3].map(k => room.walls.filter(w => sideOf(w) === k));
   if (groups.some(g => g.length > 1 && g.some(w => room.technicalPoints?.some(p => p.wallId === w.id))))
     throw new Error(tr('Des points techniques sont cotés sur les murs à regrouper.', 'The walls to be merged carry dimensioned technical points.'));
+  if (groups.some(g => g.some(w => w.open) && g.some(w => !w.open)))
+    throw new Error(tr('Un côté de cette pièce est en partie mur, en partie ouvert : elle ne peut pas redevenir un simple rectangle.', 'One side of this room is part wall, part open: it cannot become a plain rectangle again.'));
   const kept = (k: number) => (groups[k].length === 1 && groups[k][0].locked ? groups[k][0].length_m : undefined);
   // A side that keeps its measure sizes the rectangle; otherwise the drawing does.
   const width = kept(0) ?? kept(2) ?? Math.max(...xs) - x0, height = kept(1) ?? kept(3) ?? Math.max(...ys) - y0;
@@ -253,7 +256,7 @@ export function makeRectangle(survey: Survey, roomId: string, now = new Date()):
     return {
       id: base?.id ?? `${roomId}_w${stamp}${k}`, from: k, to: (k + 1) % 4,
       length_m: keep ? base.length_m : +side.len.toFixed(3), source: keep ? base.source : 'estimated', locked: keep,
-      thickness_m: base?.thickness_m ?? 0.2, thicknessStatus: base?.thicknessStatus ?? 'estimated',
+      thickness_m: base?.thickness_m ?? 0.2, thicknessStatus: base?.thicknessStatus ?? 'estimated', ...(base?.open ? { open: true as const } : {}),
     };
   });
   const sideWall = (old: string) => walls[sideOf(room.walls.find(w => w.id === old)!)];
@@ -290,6 +293,7 @@ export function makeRectangle(survey: Survey, roomId: string, now = new Date()):
 
 export function setWallThickness(survey: Survey, roomId: string, wallId: string, thickness: number, measured: boolean, now = new Date()): Survey {
   if (!(thickness > 0)) throw new Error(tr("L'épaisseur doit être strictement positive.", 'The thickness must be greater than zero.'));
+  if (survey.levels.some(l => l.rooms.some(r => r.id === roomId && r.walls.some(w => w.id === wallId && w.open)))) throw openSideError();
   // One physical wall: its linked face gets the same thickness.
   const own = survey.levels.flatMap(l => l.rooms).find(r => r.id === roomId)?.walls.find(w => w.id === wallId);
   // A face linked to several rooms: a partition whose thickness was measured otherwise keeps it.
@@ -364,6 +368,7 @@ export function addOpening(
   const next = mapRoom(survey, roomId, room => {
     const wall = room.walls.find(w => w.id === wallId);
     if (!wall) throw new Error(tr(`Mur introuvable : ${wallId}`, `Wall not found: ${wallId}`));
+    if (wall.open) throw openSideError();
     const d = OPENING_DEFAULTS[kind];
     const width = Math.min(d.width_m, wall.length_m);
     const offset = Math.min(Math.max(0, center - width / 2), wall.length_m - width);
@@ -449,6 +454,7 @@ export function setTechnicalPoint(survey: Survey, roomId: string, point: SurveyT
     if (!room.walls.some(w => w.id === point.wallId) || !TECHNICAL_CATALOGUE.some(m => m.id === point.model)
       || !Number.isFinite(point.distance_m) || point.distance_m < 0 || !Number.isFinite(point.height_m) || point.height_m < 0)
       throw new Error(tr('Point technique invalide.', 'Invalid technical point.'));
+    if (room.walls.some(w => w.id === point.wallId && w.open)) throw openSideError();
     const points = room.technicalPoints ?? [];
     const technicalPoints = points.some(p => p.id === point.id) ? points.map(p => p.id === point.id ? point : p) : [...points, point];
     return { ...room, technicalPoints };
@@ -542,6 +548,7 @@ export function deleteVertex(survey: Survey, roomId: string, index: number, now 
       throw new Error(tr('Supprimez ou déplacez d’abord les ouvertures des deux murs de ce point.', 'First delete or move the openings on the two walls of this point.'));
     if (room.technicalPoints?.some(p => p.wallId === before.id || p.wallId === after.id))
       throw new Error(tr('Des points techniques sont cotés sur les murs à regrouper.', 'The walls to be merged carry dimensioned technical points.'));
+    if (!!before.open !== !!after.open) throw new Error(tr('Ce point sépare un mur d’un côté ouvert : rendez les deux côtés identiques avant de le supprimer.', 'This point separates a wall from an open side: make both sides the same before deleting it.'));
     if (isLinked(before) || isLinked(after)) throw new Error(tr('Ce point appartient à un mur partagé avec une autre pièce.', 'This point belongs to a wall shared with another room.'));
     const polygon = room.polygon.filter((_, i) => i !== index);
     if (signedArea(polygon) <= 0 || !isSimplePolygon(polygon)) throw new Error(tr('Le contour se recouperait.', 'The outline would cross itself.'));
@@ -569,13 +576,13 @@ export function deleteVertex(survey: Survey, roomId: string, index: number, now 
  * walls, ready to be dragged into an L or a cut corner. Openings stay on the part they sit on;
  * refused when an opening straddles the split or the wall is shared with another room.
  */
-export function insertVertex(survey: Survey, roomId: string, wallId: string, t: number, now = new Date()): { survey: Survey; index: number } {
+export function insertVertex(survey: Survey, roomId: string, wallId: string, t: number, now = new Date(), margin = 0.02): { survey: Survey; index: number } {
   let index = -1;
   const next = mapRoom(survey, roomId, room => {
     const wall = room.walls.find(w => w.id === wallId);
     if (!wall) throw new Error(tr(`Mur introuvable : ${wallId}`, `Wall not found: ${wallId}`));
     if (isLinked(wall)) throw new Error(tr('Ce mur est partagé avec une autre pièce : ajoutez le point sur un mur non partagé.', 'This wall is shared with another room: add the point on a wall that is not shared.'));
-    if (!(t > 0.02 && t < 0.98)) throw new Error(tr('Le point doit être placé à l’intérieur du mur.', 'The point must be inside the wall.'));
+    if (!(t > margin && t < 1 - margin)) throw new Error(tr('Le point doit être placé à l’intérieur du mur.', 'The point must be inside the wall.'));
     const split = t * wall.length_m; // where the split falls on the measured face
     const openings = room.openings ?? [];
     if (openings.some(o => o.wallId === wallId && o.offset_m < split && o.offset_m + o.width_m > split))
@@ -610,6 +617,90 @@ export function insertVertex(survey: Survey, roomId: string, wallId: string, t: 
     return result;
   }, now);
   return { survey: next, index };
+}
+
+// ── Open sides (ADR 0026) ─────────────────────────────────────────────────────────
+
+const openLinkError = () => new Error(tr('Un côté ouvert ne se lie qu’à un autre côté ouvert : indiquez d’abord que les deux côtés sont ouverts.', 'An open side only links to another open side: first mark both sides as open.'));
+
+/**
+ * Makes a side of a room open (nothing is built there) or a wall again, with the sides linked to it.
+ * Nothing is deleted: refused while one of these sides carries an opening, a technical point or a
+ * photo. The drawing is not moved: rooms drawn a wall apart are placed again from the global plan.
+ */
+export function setSideOpen(survey: Survey, roomId: string, wallId: string, open: boolean, now = new Date()): Survey {
+  const level = survey.levels.find(l => l.rooms.some(r => r.id === roomId));
+  const room = level?.rooms.find(r => r.id === roomId), wall = room?.walls.find(w => w.id === wallId);
+  if (!level || !room || !wall) throw new Error(tr('Mur introuvable.', 'Wall not found.'));
+  if (!!wall.open === open) return survey;
+  const sides = [{ room, wall }, ...linkedFaces(level, wall)];
+  for (const side of sides.slice(1)) {
+    const other = linkedFaces(level, side.wall).find(f => f.wall !== wall);
+    if (other) throw new Error(tr(`Le côté de « ${side.room.name.trim()} » est aussi lié à « ${other.room.name.trim()} » : ajoutez-y d’abord un coin là où le mur s’arrête.`, `The side of “${side.room.name.trim()}” is also linked to “${other.room.name.trim()}”: first add a corner there, where the wall stops.`));
+  }
+  if (open) for (const { room: r, wall: w } of sides) {
+    const count = (n: number, one: string) => (n ? [`${n} ${one}`] : []);
+    const carried = [
+      ...count((r.openings ?? []).filter(o => o.wallId === w.id).length, tr('ouverture(s)', 'opening(s)')),
+      ...count((r.technicalPoints ?? []).filter(p => p.wallId === w.id).length, tr('point(s) technique(s)', 'technical point(s)')),
+      ...count((r.photos ?? []).filter(p => p.surface.kind === 'wall' && p.surface.wallId === w.id).length, tr('photo(s)', 'photo(s)')),
+    ];
+    if (carried.length) throw new Error(tr(`« ${r.name.trim()} », ${wallLabel(w)} : déplacez ou supprimez d’abord ${carried.join(', ')}.`, `“${r.name.trim()}”, ${wallLabel(w)}: first move or delete ${carried.join(', ')}.`));
+  }
+  return sides.reduce((next, side) => mapRoom(next, side.room.id, r => ({
+    ...r, walls: r.walls.map(w => {
+      if (w.id !== side.wall.id) return w;
+      const { open: _, ...rest } = w;
+      return open ? { ...rest, open: true } : rest;
+    }),
+  }), now), survey);
+}
+
+/**
+ * Cuts a side where its wall stops, `at` metres from its start: a corner of 180°, so that one part
+ * can be open. `at` is measured with `source`; what is left is known only if the whole side was
+ * measured, and stays an estimate otherwise. Unlike a point added on the drawing
+ * (`insertVertex`), the side may be linked: its links are shared out between the two parts.
+ */
+export function splitSide(survey: Survey, roomId: string, wallId: string, at: number, source: MeasureSource = 'manual', now = new Date()): { survey: Survey; wallId: string } {
+  const level = survey.levels.find(l => l.rooms.some(r => r.id === roomId));
+  const wall = level?.rooms.find(r => r.id === roomId)?.walls.find(w => w.id === wallId);
+  if (!level || !wall) throw new Error(tr('Mur introuvable.', 'Wall not found.'));
+  if (!(at >= 0.02 && at <= wall.length_m - 0.02)) throw new Error(tr('Le point doit être placé à l’intérieur du mur.', 'The point must be inside the wall.'));
+  const faces = linkedFaces(level, wall);
+  // `insertVertex` shares out openings, technical points, corners and controls; the links are ours.
+  const bare = faces.reduce((next, f) => unlinkFaces(next, { roomId, wallId }, { roomId: f.room.id, wallId: f.wall.id }, now), survey);
+  const cut = insertVertex(bare, roomId, wallId, at / wall.length_m, now, 0);
+  let secondId = '';
+  let next = mapRoom(cut.survey, roomId, room => {
+    const second = room.walls.find(w => w.from === cut.index)!;
+    secondId = second.id;
+    const rest = wall.locked ? { source: wall.source, locked: true } : { source: 'estimated' as const, locked: false };
+    return resolve({
+      ...room,
+      walls: room.walls.map(w => {
+        if (w.id === wallId) return { ...w, source, locked: true, length_m: +at.toFixed(4) };
+        if (w.id !== second.id) return w;
+        const { alignments: _, ...kept } = w; // the first part keeps them
+        return { ...kept, ...rest, length_m: +(wall.length_m - at).toFixed(4) };
+      }),
+      angles: [...(room.angles ?? []).filter(a => a.vertex !== cut.index), { id: `ang_${secondId}`, vertex: cut.index, deg: 180 }],
+    });
+  }, now);
+  for (const f of faces) {
+    const len = wall.length_m, other = f.wall.length_m;
+    // Where the other face ends along this side, before any clamping (see linkStretch).
+    const end = Math.min(f.link.offset_m, f.back.offset_m + len - other);
+    for (const part of [{ id: wallId, from: 0, to: at }, { id: secondId, from: at, to: len }]) {
+      if (Math.min(part.to, end + other) - Math.max(part.from, end) < 0.02) continue;
+      const here = end - part.from, there = end + other - part.to;
+      const staggered = here < 0 && there < 0;
+      const offset = (v: number) => +(staggered ? v : Math.max(0, v)).toFixed(6);
+      next = mapRoom(next, roomId, r => addLink(r, part.id, { ...f.link, offset_m: offset(here) }), now);
+      next = mapRoom(next, f.room.id, r => addLink(r, f.wall.id, { ...f.back, wallId: part.id, offset_m: offset(there) }), now);
+    }
+  }
+  return { survey: next, wallId: secondId };
 }
 
 // ── Adjacent rooms (linked faces, ADR 0008) ───────────────────────────────────────
@@ -695,6 +786,7 @@ export function linkFaces(
   let { level, ra, rb, wa, wb } = find(survey);
   if (ra.id === rb.id) throw new Error(tr('Choisissez un mur d’une autre pièce.', 'Choose a wall of another room.'));
   if (wallLinks(wa).some(l => l.roomId === rb.id && l.wallId === wb.id)) throw new Error(tr('Ces deux murs sont déjà liés.', 'These two walls are already linked.'));
+  if (!!wa.open !== !!wb.open) throw openLinkError();
   // A room that will not be moved (resolved by its measurements, or frozen) may be drawn anywhere:
   // the link is recorded and the global plan places it (ADR 0013).
   const fixed = rb.geometryStatus === 'resolved' || !!rb.frozen;
@@ -713,7 +805,7 @@ export function linkFaces(
   })();
   if (!fixed && !facing && !groupOf(ra.id).some(r => r.id === rb.id) && !groupOf(rb.id).some(r => r.frozen)) {
     const measuredWall = [wa, wb].find(w => w.thicknessStatus === 'measured');
-    const t = measuredWall ? measuredWall.thickness_m : surveyDefaults(survey).interiorThickness_m;
+    const t = wa.open ? 0 : measuredWall ? measuredWall.thickness_m : surveyDefaults(survey).interiorThickness_m;
     // Where the drawing puts the end of the other face along this one, when they roughly face each other.
     const [a0, a1] = [ra.polygon[wa.from], ra.polygon[wa.to]], b1 = rb.polygon[wb.to];
     const la = Math.hypot(a1[0] - a0[0], a1[1] - a0[1]) || 1;
@@ -723,7 +815,7 @@ export function linkFaces(
     const estimate = (r: SurveyRoom, wallId: string, to: { roomId: string; wallId: string }): SurveyRoom => ({
       ...r, walls: r.walls.map(w => (w.id !== wallId ? w : {
         ...setLinks(w, wallLinks(w).map(l => (l.roomId === to.roomId && l.wallId === to.wallId ? { ...l, offsetStatus: 'estimated' as const } : l))),
-        thicknessStatus: measuredWall ? 'measured' as const : 'estimated' as const,
+        ...(w.open ? {} : { thicknessStatus: measuredWall ? 'measured' as const : 'estimated' as const }),
       })),
     });
     return mapRoom(mapRoom(moved, a.roomId, r => estimate(r, a.wallId, b), now, true), b.roomId, r => estimate(r, b.wallId, a), now, true);
@@ -746,7 +838,7 @@ export function linkFaces(
   if (!fixed && Math.min(g.la, g.along(g.b0)) - Math.max(0, g.along(g.b1)) < 0.1) throw new Error(tr('Ces deux murs ne se recouvrent pas sur le plan.', 'These two walls do not overlap on the plan.'));
   // A measured thickness wins; else the gap drawn between the faces when plausible; else the survey's interior thickness.
   const measured = [wa, wb].find(w => w.thicknessStatus === 'measured');
-  const thickness = +(measured ? measured.thickness_m : gap >= 0.05 && gap <= 0.6 ? gap : surveyDefaults(survey).interiorThickness_m).toFixed(3);
+  const thickness = wa.open ? 0 : +(measured ? measured.thickness_m : gap >= 0.05 && gap <= 0.6 ? gap : surveyDefaults(survey).interiorThickness_m).toFixed(3);
   // Align the other wall on the face line, one thickness out, keeping where its ends are along it.
   const target = (p: [number, number]): [number, number] => {
     const s0 = g.along(p);
@@ -763,13 +855,19 @@ export function linkFaces(
   }
   // Offsets are measured on each face: where the other face ends, from this face's start.
   const ka = wa.length_m / g.la, kb = wb.length_m / g.lb;
-  const offA = Math.max(0, g.along(g.b1)) * ka;
-  const offB = Math.max(0, (g.a1[0] - g.b0[0]) * g.v[0] + (g.a1[1] - g.b0[1]) * g.v[1]) * kb;
+  const rawA = g.along(g.b1) * ka, rawB = ((g.a1[0] - g.b0[0]) * g.v[0] + (g.a1[1] - g.b0[1]) * g.v[1]) * kb;
+  // Each face starting before the other one ends: two offsets clamped at 0 would lose where the
+  // faces meet, so both stay negative. Otherwise one side holds it and the other is clamped.
+  const staggered = rawA < 0 && rawB < 0;
+  const offA = staggered ? rawA : Math.max(0, rawA), offB = staggered ? rawB : Math.max(0, rawB);
   // The new stretch must not overlap another link of either face.
-  checkFreeStretch(level, wa, offA, Math.min(wa.length_m, offA + wb.length_m));
-  checkFreeStretch(level, wb, offB, Math.min(wb.length_m, offB + wa.length_m));
+  // Its end comes from the drawing: a face starting before the other one covers less than its own length.
+  const endA = Math.min(g.la, g.along(g.b0)) * ka;
+  const endB = Math.min(g.lb, (g.a0[0] - g.b0[0]) * g.v[0] + (g.a0[1] - g.b0[1]) * g.v[1]) * kb;
+  checkFreeStretch(level, wa, Math.max(0, offA), endA);
+  checkFreeStretch(level, wb, Math.max(0, offB), endB);
   const link = (room: SurveyRoom, wallId: string, l: FaceLink): SurveyRoom =>
-    addLink(room, wallId, l, { thickness_m: thickness, thicknessStatus: measured ? 'measured' : 'estimated' });
+    addLink(room, wallId, l, wa.open ? {} : { thickness_m: thickness, thicknessStatus: measured ? 'measured' : 'estimated' });
   const lvl = level;
   return touch({
     ...survey,
@@ -791,12 +889,14 @@ export function connectRooms(
   survey: Survey, ref: { roomId: string; wallId: string }, moved: { roomId: string; wallId: string },
   offset_m: number, thickness_m: number, now = new Date(),
 ): Survey {
-  if (!(thickness_m > 0)) throw new Error(tr("L'épaisseur doit être strictement positive.", 'The thickness must be greater than zero.'));
   if (!(offset_m >= 0)) throw new Error(tr('Le décalage doit être positif ou nul.', 'The offset must be zero or more.'));
   const level = survey.levels.find(l => l.rooms.some(r => r.id === ref.roomId));
   const refRoom = level?.rooms.find(r => r.id === ref.roomId), movedRoom = level?.rooms.find(r => r.id === moved.roomId);
   const refWall = refRoom?.walls.find(w => w.id === ref.wallId), movedWall = movedRoom?.walls.find(w => w.id === moved.wallId);
   if (!level || !refRoom || !movedRoom || !refWall || !movedWall) throw new Error(tr('Mur introuvable.', 'Wall not found.'));
+  if (!!refWall.open !== !!movedWall.open) throw openLinkError();
+  if (refWall.open) thickness_m = 0;
+  else if (!(thickness_m > 0)) throw new Error(tr("L'épaisseur doit être strictement positive.", 'The thickness must be greater than zero.'));
   checkFreeStretch(level, refWall, offset_m, Math.min(refWall.length_m, offset_m + movedWall.length_m));
   checkFreeStretch(level, movedWall, Math.max(0, movedWall.length_m - (refWall.length_m - offset_m)), movedWall.length_m);
   const group = roomGroups(level).find(g => g.some(r => r.id === moved.roomId))!;
@@ -819,7 +919,7 @@ export function connectRooms(
     return [+(target[0] + dx * c - dy * sn).toFixed(6), +(target[1] + dx * sn + dy * c).toFixed(6)];
   };
   const ids = new Set(group.map(r => r.id));
-  const link = (room: SurveyRoom, wallId: string, l: FaceLink): SurveyRoom => addLink(room, wallId, l, { thickness_m, thicknessStatus: 'measured' });
+  const link = (room: SurveyRoom, wallId: string, l: FaceLink): SurveyRoom => addLink(room, wallId, l, refWall.open ? {} : { thickness_m, thicknessStatus: 'measured' });
   const movedEnd = movedWall.length_m; // the reference face's end along the moved face, both measured
   const refEnd = Math.max(0, movedEnd - (refWall.length_m - offset_m));
   return touch({
@@ -988,6 +1088,8 @@ export function setRightAngles(survey: Survey, roomId: string, now = new Date())
       const a = room.polygon[(i - 1 + n) % n], b = room.polygon[(i + 1) % n];
       const [ux, uy, vx, vy] = [p[0] - a[0], p[1] - a[1], b[0] - p[0], b[1] - p[1]];
       const lu = Math.hypot(ux, uy) || 1, lv = Math.hypot(vx, vy) || 1;
+      // The end of a wall along an open side (ADR 0026): straight on.
+      if ((ux * vx + uy * vy) / (lu * lv) > Math.sqrt(1 - AXIS_TOLERANCE ** 2)) return { id: `ang_${i}`, vertex: i, deg: 180 };
       if (Math.abs((ux * vx + uy * vy) / (lu * lv)) > AXIS_TOLERANCE) throw new Error(tr('Cette pièce n’est pas dessinée à angles droits : redressez le dessin ou saisissez les angles un par un.', 'This room is not drawn with right angles: straighten the drawing or enter the angles one by one.'));
       // Counter-clockwise outline: a left turn is an outer corner, a right turn an inner one.
       return { id: `ang_${i}`, vertex: i, deg: ux * vy - uy * vx > 0 ? 90 : 270 };
@@ -1035,6 +1137,7 @@ export function addPhoto(
 ): Survey {
   return mapRoom(survey, roomId, room => {
     if (surface.kind === 'wall' && !room.walls.some(w => w.id === surface.wallId)) throw new Error(tr('Mur introuvable.', 'Wall not found.'));
+    if (surface.kind === 'wall' && room.walls.some(w => w.id === surface.wallId && w.open)) throw openSideError();
     const photo: SurveyPhoto = { id: image.id, surface, file: photoFile(image.id), width: image.width, height: image.height, takenAt: now.toISOString() };
     return { ...room, photos: [...(room.photos ?? []), photo] };
   }, now);
@@ -1042,6 +1145,17 @@ export function addPhoto(
 
 export function deletePhoto(survey: Survey, roomId: string, photoId: string, now = new Date()): Survey {
   return mapRoom(survey, roomId, room => ({ ...room, photos: (room.photos ?? []).filter(p => p.id !== photoId) }), now);
+}
+
+// ── Room capture (ADR 0024) ─────────────────────────────────────────────────────
+
+/** Filming a room afresh replaces what was filmed before. */
+export function setRoomCapture(survey: Survey, roomId: string, session: CaptureSession, now = new Date()): Survey {
+  return mapRoom(survey, roomId, room => ({ ...room, capture: { sessions: [session] } }), now);
+}
+
+export function deleteRoomCapture(survey: Survey, roomId: string, now = new Date()): Survey {
+  return mapRoom(survey, roomId, ({ capture: _, ...room }) => room, now);
 }
 
 // ── Photo annotations (spec F-21, F-23) ─────────────────────────────────────────

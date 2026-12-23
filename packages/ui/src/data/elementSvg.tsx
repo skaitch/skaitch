@@ -189,6 +189,16 @@ export function renderElementSvg(iconKey: string | undefined, W: number, H: numb
           <circle cx={28} cy={17} r={3} strokeWidth={1} />
         </g>
       );
+    case 'cuisine-hotte-murale':
+    case 'cuisine-hotte-ilot':
+      return (
+        <g transform={`translate(${W/2}, ${H/2})`} stroke="var(--accent)" fill="none" strokeWidth={1.4}>
+          <rect x={-25} y={-15} width={50} height={30} rx={2} fill="var(--bg)" />
+          <rect x={-9} y={iconKey === 'cuisine-hotte-ilot' ? -6 : -15} width={18} height={12} />
+          {[-18, 18].map(x => <circle key={x} cx={x} cy={0} r={4} />)}
+          <path d="M-20 11 H20" />
+        </g>
+      );
     case 'cuisine-hotte':
       return (
         <g stroke="var(--accent)" strokeWidth={1.5} fill="none" transform={`translate(${W/2 - 20}, ${H/2 - 12})`}>
@@ -230,6 +240,8 @@ export function renderElementSvg(iconKey: string | undefined, W: number, H: numb
           <rect x={24} y={14} width={3} height={6} rx={1} strokeWidth={1} />
         </g>
       );
+    case 'cuisine-plan-travail-lineaire':
+    case 'cuisine-plan-travail-ilot':
     case 'cuisine-plan-travail':
       return (
         <g stroke="var(--accent)" strokeWidth={1.5} fill="none" transform={`translate(${W/2 - 28}, ${H/2 - 8})`}>
@@ -434,6 +446,44 @@ export function renderElementSvg(iconKey: string | undefined, W: number, H: numb
         <g stroke="var(--accent)" strokeWidth={1.5} fill="none" transform={`translate(${W/2 - 10}, ${H/2 - 10})`}>
           <circle cx={10} cy={10} r={4} fill="var(--bg)" strokeWidth={2} />
           <circle cx={10} cy={10} r={9} strokeWidth={1} strokeDasharray="3 2" />
+        </g>
+      );
+    // A named volume without a model: its outline is enough.
+    case 'custom':
+      return null;
+    case 'deco-suspension':
+      return (
+        <g stroke="var(--accent)" strokeWidth={1.5} fill="none" transform={`translate(${W/2}, ${H/2})`}>
+          <circle r={18} fill="var(--bg)" />
+          <circle r={3} fill="var(--accent)" />
+          <path d="M-18 0 H18 M0 -18 V18" strokeWidth={0.8} />
+        </g>
+      );
+    case 'cuisine-meuble-tiroirs':
+    case 'cuisine-meuble-ouvert':
+    case 'cuisine-colonne-rangement':
+    case 'cuisine-refri-encastre':
+      return (
+        <g stroke="var(--accent)" strokeWidth={1.5} fill="none" transform={`translate(${W/2 - 18}, ${H/2 - 18})`}>
+          <rect x={2} y={2} width={32} height={32} rx={2} fill="var(--bg)" />
+          {iconKey === 'cuisine-meuble-tiroirs' && <path d="M2 29 H34 M2 32 H34" strokeWidth={0.8} />}
+          {iconKey === 'cuisine-meuble-ouvert' && <path d="M7 34 V7 H29 V34" strokeWidth={1} />}
+          {iconKey === 'cuisine-colonne-rangement' && <path d="M2 2 L34 34 M34 2 L2 34" strokeWidth={0.8} />}
+          {iconKey === 'cuisine-refri-encastre' && <path d="M18 9 V25 M11 13 L25 21 M25 13 L11 21" strokeWidth={1.2} />}
+        </g>
+      );
+    case 'electro-cafetiere':
+    case 'electro-bouilloire':
+    case 'electro-grille-pain':
+    case 'electro-robot':
+    case 'electro-micro-ondes-pose':
+      return (
+        <g stroke="var(--accent)" strokeWidth={1.5} fill="none" transform={`translate(${W/2}, ${H/2})`}>
+          {iconKey === 'electro-bouilloire' ? <><circle r={12} fill="var(--bg)" /><path d="M12 0 H20" strokeWidth={3} /></> : <rect x={-20} y={-14} width={40} height={28} rx={3} fill="var(--bg)" />}
+          {iconKey === 'electro-cafetiere' && <><path d="M-20 -4 H20" /><circle cy={5} r={5} /></>}
+          {iconKey === 'electro-grille-pain' && <path d="M-14 -4 H14 M-14 4 H14" strokeWidth={2.5} />}
+          {iconKey === 'electro-robot' && <circle r={10} />}
+          {iconKey === 'electro-micro-ondes-pose' && <path d="M-20 10 H20 M12 -14 V10" />}
         </g>
       );
     case 'electro-refri':

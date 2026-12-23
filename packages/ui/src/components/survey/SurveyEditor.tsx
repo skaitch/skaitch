@@ -4,7 +4,7 @@ import { Check, Minus, Plus, Slash, Trash2, Undo2, X } from 'lucide-react';
 import { formatLength, formatLengthValue, lengthPlaceholder, parseLength, unitLabel } from '@skaitch/core/survey/units';
 import { useLengthUnit } from './lengthUnit';
 import { SURVEY_STRUCTURE_CATEGORY, alignedFaces, duplicateOpenings, type DuplicateOpening, faceOpenings, isLinked, linkedFaces, linkStretch, wallLinks, roomLabelPoint, surveyWarnings, type MeasureSource, type OpeningKind, type Survey, type SurveyOpening, type SurveyRoom } from '@skaitch/core/survey/surveyFile';
-import { alignFaces, deleteOpening, clearWallLength, renameWall, wallLabel, linkFaces, unlinkFaces, addDiagonal, addOpening, addPolygonRoom, deleteVertex, insertVertex, addRectangleRoom, moveOpening, moveRoom, moveVertex, openingCotes, setOpeningCote, setWallLength, setWallThickness } from '@skaitch/core/survey/edit';
+import { alignFaces, deleteOpening, clearWallLength, renameWall, wallLabel, linkFaces, unlinkFaces, addDiagonal, addOpening, addPolygonRoom, deleteVertex, insertVertex, addRectangleRoom, setSideOpen, splitSide, moveOpening, moveRoom, moveVertex, openingCotes, setOpeningCote, setWallLength, setWallThickness } from '@skaitch/core/survey/edit';
 import { setSurveyFurniture } from '@skaitch/core/survey/edit';
 import { furniturePlanFrame, pointInPolygon, SURVEY_FURNITURE_MODELS } from '@skaitch/core/survey/surveyFile';
 import { catalogueLabel } from '@skaitch/core/lib/defaultNames';
@@ -47,7 +47,7 @@ type Cote = 'before' | 'width' | 'after';
 /** A value typed directly on the plan, in place of the pill it edits (`at`: world point of the pill). */
 /** `original`: the exact value shown, kept when the rounded text is not changed. */
 type Editing = { at: Pt; value: string; error?: string; original?: number } & (
-  | { target: 'wall'; roomId: string; wallId: string; source: MeasureSource; thickness: string; thicknessMeasured: boolean; name: string }
+  | { target: 'wall'; roomId: string; wallId: string; source: MeasureSource; thickness: string; thicknessMeasured: boolean; name: string; open: boolean; stopsAt: string | null; fromCorner: string }
   | { target: 'opening'; roomId: string; openingId: string; cote: Cote }
   | { target: 'diagonal'; roomId: string; from: number; to: number; source: MeasureSource });
 
@@ -568,7 +568,7 @@ export default function SurveyEditor({
     const value = editing.original !== undefined && editing.value === fmtValue(editing.original) ? editing.original : parseLength(editing.value, unit);
     try {
       if (editing.target === 'wall') {
-        // Length and thickness can be typed together; an empty length keeps the current one.
+        // Length, thickness and where the wall stops can be typed together; an empty length keeps the current one.
         let next = survey;
         if (editing.value.trim()) {
           if (!Number.isFinite(value)) { setEditing({ ...editing, error: tr('Nombre attendu.', 'Number expected.') }); return; }
@@ -577,12 +577,31 @@ export default function SurveyEditor({
         const wall = survey.levels.flatMap(l => l.rooms).find(r => r.id === editing.roomId)?.walls.find(w => w.id === editing.wallId);
         if (!wall) { setEditing(null); return; }
         if (editing.name.trim() !== (wall.name ?? '')) next = renameWall(next, editing.roomId, editing.wallId, editing.name);
+        const face = { roomId: editing.roomId, wallId: editing.wallId };
+        if (editing.open !== !!wall.open) next = setSideOpen(next, face.roomId, face.wallId, editing.open);
+        if (editing.open) {
+          if (next !== survey) onChange(next);
+          setEditing(null);
+          setNotice('');
+          // Two rooms drawn a wall apart now touch: the app offers to place one against the other.
+          const other = wall.open ? undefined : linkedFaces(level, wall)[0];
+          if (other) onLinked?.(face, { roomId: other.room.id, wallId: other.wall.id }, 'link');
+          return;
+        }
         const t = editing.thickness === fmtValue(wall.thickness_m) ? wall.thickness_m : parseLength(editing.thickness, unit);
         if (!(t > 0) || t > 1.5) { setEditing({ ...editing, error: tr(`Épaisseur entre 0 et ${fmt(1.5)}.`, `Thickness between 0 and ${fmt(1.5)}.`) }); return; }
         if (Math.abs(t - wall.thickness_m) > 1e-6 || editing.thicknessMeasured !== (wall.thicknessStatus === 'measured'))
           next = setWallThickness(next, editing.roomId, editing.wallId, t, editing.thicknessMeasured);
+        // Where the wall stops: a corner there, so that one part can then be open.
+        const stops = !!editing.stopsAt?.trim();
+        if (stops) {
+          const at = parseLength(editing.stopsAt!, unit);
+          if (!Number.isFinite(at)) { setEditing({ ...editing, error: tr('Nombre attendu.', 'Number expected.') }); return; }
+          next = splitSide(next, editing.roomId, editing.wallId, at, editing.source).survey;
+        }
         if (next !== survey) onChange(next);
         setEditing(null);
+        if (stops) setNotice(tr('Coin ajouté : touchez la cote de la partie sans mur pour l’indiquer ouverte.', 'Corner added: tap the length of the part without a wall to mark it open.'));
         return;
       }
       if (!Number.isFinite(value)) { setEditing({ ...editing, error: tr('Nombre attendu.', 'Number expected.') }); return; }
@@ -644,7 +663,8 @@ export default function SurveyEditor({
               {room.polygon.map((a, i) => {
                 const [x1, y1] = toScreen(a), [x2, y2] = toScreen(room.polygon[(i + 1) % room.polygon.length]);
                 const wallI = room.walls.find(w => w.from === i), shared = wallI && isLinked(wallI);
-                return <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke={shared ? C.brand : sel ? C.wall : C.wallDim} strokeWidth={sel ? 5 : 3.5} strokeLinecap="round" pointerEvents="none" />;
+                return <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke={shared ? C.brand : sel ? C.wall : C.wallDim} strokeWidth={wallI?.open ? 1.5 : sel ? 5 : 3.5} strokeDasharray={wallI?.open ? '7 6' : undefined}
+                  data-open-side={wallI?.open ? wallI.id : undefined} strokeLinecap={wallI?.open ? 'butt' : 'round'} pointerEvents="none" />;
               })}
               {room.furniture?.map(f => {
                 const interactive = sel && tool === 'select' && !locked.furniture;
@@ -701,7 +721,7 @@ export default function SurveyEditor({
                   <g role="button" aria-label={`${tr('Cote', 'Length')} ${wallLabel(wall)} ${fmt(wall.length_m)}`}
                     style={{ cursor: 'pointer', pointerEvents: sel || !selectedRoomId ? undefined : 'none' }}
                     onPointerDown={e => e.stopPropagation()}
-                    onClick={() => setEditing({ target: 'wall', roomId: room.id, wallId: wall.id, name: wall.name ?? '', value: wall.locked ? fmtValue(wall.length_m) : '', original: wall.locked ? wall.length_m : undefined, at: [(a[0] + b[0]) / 2 + n[0] * off, (a[1] + b[1]) / 2 + n[1] * off], source: wall.source === 'estimated' || wall.source === 'computed' ? lastSource : wall.source, thickness: fmtValue(wall.thickness_m), thicknessMeasured: wall.thicknessStatus === 'measured' })}>
+                    onClick={() => setEditing({ target: 'wall', roomId: room.id, wallId: wall.id, name: wall.name ?? '', open: !!wall.open, stopsAt: null, fromCorner: `P${wall.from + 1}`, value: wall.locked ? fmtValue(wall.length_m) : '', original: wall.locked ? wall.length_m : undefined, at: [(a[0] + b[0]) / 2 + n[0] * off, (a[1] + b[1]) / 2 + n[1] * off], source: wall.source === 'estimated' || wall.source === 'computed' ? lastSource : wall.source, thickness: fmtValue(wall.thickness_m), thicknessMeasured: wall.thicknessStatus === 'measured' })}>
                     <rect x={lx - wPill / 2} y={ly - 13} width={wPill} height={26} rx={10} fill="#fff" stroke={bad ? C.orange : T('#d9e6e7')} strokeWidth={1.5} />
                     <text x={lx} y={ly + 4} textAnchor="middle" fontSize={12} fontWeight={750} fill={bad ? C.orange : wall.locked ? T('#32555f') : deduced ? C.brand : '#9d7843'} pointerEvents="none">{txt}</text>
                   </g>
@@ -1016,6 +1036,15 @@ export default function SurveyEditor({
               </div>
             )}
             {editing.target === 'wall' && (
+              // Open side (ADR 0026): a limit of the room where nothing is built.
+              <div role="group" aria-label={tr('Mur ou côté ouvert', 'Wall or open side')} style={{ display: 'flex', gap: 4, marginTop: 6 }}>
+                {([[false, tr('Mur', 'Wall')], [true, tr('Côté ouvert, sans mur', 'Open side, no wall')]] as const).map(([open, text]) => (
+                  <button key={text} type="button" aria-pressed={editing.open === open} onClick={() => setEditing({ ...editing, open, stopsAt: open ? null : editing.stopsAt, error: undefined })}
+                    style={{ flex: open ? 2 : 1, border: `1px ${open ? 'dashed' : 'solid'} ${editing.open === open ? 'var(--theme, #0a0a0a)' : '#c9c9c9'}`, background: editing.open === open ? 'var(--theme, #0a0a0a)' : '#fff', color: editing.open === open ? 'var(--theme-ink, #fff)' : '#585858', borderRadius: 8, padding: '6px 4px', fontSize: 11, fontWeight: 800 }}>{text}</button>
+                ))}
+              </div>
+            )}
+            {editing.target === 'wall' && !editing.open && (
               // Wall thickness: typed = measured (e.g. at a door jamb); a shared wall gets it on both faces.
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 6, fontSize: 11, color: T('#476970'), fontWeight: 700 }}>
                 <span style={{ flex: '0 0 auto' }}>{tr('Épaisseur', 'Thickness')}</span>
@@ -1026,6 +1055,22 @@ export default function SurveyEditor({
                 <span style={{ marginLeft: 'auto', color: editing.thicknessMeasured ? C.brand : C.muted }}>{editing.thicknessMeasured ? tr('mesurée', 'measured') : tr('estimée', 'estimated')}</span>
               </div>
             )}
+            {editing.target === 'wall' && !editing.open && (editing.stopsAt === null ? (
+              <button type="button" onClick={() => setEditing({ ...editing, stopsAt: '', error: undefined })}
+                style={{ marginTop: 6, width: '100%', border: `1px solid ${T(T('#d9e6e7'))}`, background: '#fff', color: T('#476970'), borderRadius: 8, padding: '6px 8px', fontSize: 11, fontWeight: 750 }}>
+                {tr('Le mur s’arrête en cours de route…', 'The wall stops partway…')}
+              </button>
+            ) : (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, fontSize: 11, color: T('#476970'), fontWeight: 700 }}>
+                <span>{tr(`Distance depuis ${editing.fromCorner}`, `Distance from ${editing.fromCorner}`)}</span>
+                <input autoFocus inputMode={unit === 'ft-in' ? 'text' : 'decimal'} aria-label={tr(`Distance depuis ${editing.fromCorner}`, `Distance from ${editing.fromCorner}`)} placeholder={lengthPlaceholder(unit)} value={editing.stopsAt}
+                  onChange={e => setEditing({ ...editing, stopsAt: e.target.value, error: undefined })}
+                  onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commitLength(); } }}
+                  style={{ flex: 1, minWidth: 0, border: `1px solid ${T(T('#d9e6e7'))}`, borderRadius: 8, padding: '4px 6px', fontSize: 14, fontWeight: 750, color: T('#1f424b') }} />
+                <span>{unitLabel(unit)}</span>
+                <button type="button" onClick={commitLength} style={{ border: 0, borderRadius: 8, background: C.brand, color: '#fff', padding: '7px 9px', fontSize: 11, fontWeight: 800 }}>{tr('Ajouter un coin', 'Add a corner')}</button>
+              </div>
+            ))}
             {editing.target === 'wall' && editing.original !== undefined && (
               // Deleting the measured length: the wall goes back to a length estimated from the drawing.
               <button type="button" onClick={() => {

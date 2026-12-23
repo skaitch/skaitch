@@ -5,7 +5,7 @@ import * as WebIFC from 'web-ifc';
 import type {
   ItemsMap, IfcProjectEntity, IfcBuildingEntity,
   IfcStoreyEntity, IfcSpaceEntity, IfcWallEntity, IfcDoorEntity,
-  IfcWindowEntity, IfcFurnitureEntity, IfcGenericEntity, IfcSlabEntity, WallGeom,
+  IfcWindowEntity, IfcFurnitureEntity, IfcGenericEntity, IfcSlabEntity, IfcVirtualElementEntity, WallGeom,
 } from '../types/ifc.js';
 import { guid } from '../data/starter.js';
 import { connectWallEndpoints, normalizeWallContinuity, type WallEnd } from '../lib/wallContinuity.js';
@@ -531,6 +531,53 @@ function readSpaceFootprint(
   return null;
 }
 
+// ── Read the line of an IfcVirtualElement in world space ──────────────────────
+/** Straight line on the plan and height (0 when unknown); null for any other shape. */
+function readVirtualElement(
+  api: WebIFC.IfcAPI, mid: number, line: Record<string, unknown>, scale: number,
+): { x1: number; y1: number; x2: number; y2: number; z: number; height: number } | null {
+  try {
+    const world = getPlacementMatrix(api, mid, line) ?? [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
+    const get = (id: number) => api.GetLine(mid, id, false) as Record<string, unknown> & { type?: number };
+    const refs = (v: unknown) => (Array.isArray(v) ? v : []).map(getRef).filter((id): id is number => !!id);
+    const at = (m: number[], [x, y, z]: number[]) => [0, 1, 2].map(i => m[i]*x + m[4+i]*y + m[8+i]*z + m[12+i]);
+    const curve = (id: number) => {
+      const c = get(id);
+      if (c.type !== WebIFC.IFCPOLYLINE) return null;
+      return refs(c['Points']).map(p => (get(p)['Coordinates'] as unknown[]).map(coordNum)).map(p => [p[0], p[1], p[2] ?? 0]);
+    };
+    let pts: number[][] | null = null, height = 0;
+    const visit = (id: number) => {
+      const it = get(id);
+      if (it.type === WebIFC.IFCGEOMETRICCURVESET || it.type === WebIFC.IFCGEOMETRICSET) return refs(it['Elements']).forEach(visit);
+      if (it.type === WebIFC.IFCSURFACEOFLINEAREXTRUSION) {
+        const direction = getRef(it['ExtrudedDirection']), profile = getRef(it['SweptCurve']);
+        const dir = direction ? (get(direction)['DirectionRatios'] as unknown[]).map(coordNum) : [];
+        const swept = profile ? getRef(get(profile)['Curve']) : null;
+        const base = swept ? curve(swept) : null;
+        const position = getRef(it['Position']);
+        const m = position ? axisPlacement3D(api, mid, position) : null;
+        const up = Math.hypot(...dir);
+        // Only a surface rising straight from its line.
+        if (!base || !up || Math.abs((m ? m[2]*dir[0] + m[6]*dir[1] + m[10]*dir[2] : dir[2]) / up) < 0.999) return;
+        height = Math.abs(attrNum(it, 'Depth')) * scale;
+        pts ??= base.map(p => (m ? at(m, p) : p));
+        return;
+      }
+      pts ??= curve(id);
+    };
+    const shape = getRef(line['Representation']);
+    for (const rep of shape ? refs(get(shape)['Representations']) : []) refs(get(rep)['Items']).forEach(visit);
+    if (!pts || (pts as number[][]).length < 2) return null;
+    const w = (pts as number[][]).map(p => at(world, p).map(v => v * scale));
+    const [a, b] = [w[0], w[w.length - 1]], d = [b[0] - a[0], b[1] - a[1]], len = Math.hypot(d[0], d[1]);
+    if (!(len > 1e-6)) return null;
+    // A bent line cannot be told by its two ends.
+    if (w.some(p => Math.abs((p[0] - a[0]) * d[1] - (p[1] - a[1]) * d[0]) / len > 0.01)) return null;
+    return { x1: a[0], y1: a[1], x2: b[0], y2: b[1], z: Math.min(a[2], b[2]), height };
+  } catch { return null; }
+}
+
 // ── Read slab/floor footprint polygon + thickness from extruded solid ────────
 // IfcSlab typically uses IfcExtrudedAreaSolid with SweptSolid representation —
 // same pattern as IfcSpace, with the extrusion Depth providing thickness.
@@ -850,6 +897,9 @@ function centerCoordinates(items: ItemsMap, meshes: IfcMeshGeometry[]): [number,
     } else if (it.type === 'Window') {
       const g = (it as IfcWindowEntity).geom;
       if (g._placementWorld) { g._placementWorld[0] -= ox; g._placementWorld[1] -= oy; }
+    } else if (it.type === 'VirtualElement') {
+      const g = it.geom;
+      g.x1 -= ox; g.y1 -= oy; g.x2 -= ox; g.y2 -= oy;
     } else if (isAnnotation(it)) {
       it.geom = shiftAnnotationGeom(it.geom as any, -ox, -oy);
     }
@@ -1096,12 +1146,17 @@ export async function importIFCBuffer(
     console.warn('[IFC] property parse error', e);
   }
 
+  // Boundaries without matter: read as lines below, never shown as bodies.
+  const virtualIds = vecToArray(api.GetLineIDsWithType(mid, WebIFC.IFCVIRTUALELEMENT, false));
+  const virtualIdSet = new Set(virtualIds);
+
   // ── Collect full 3D mesh geometry for Three.js rendering & world-space coords ──
   report('Génération Géométrie…', 60);
   report('Génération Géométrie…', 60);
   try {
     api.StreamAllMeshes(mid, (flatMesh) => {
       const eid = flatMesh.expressID;
+      if (virtualIdSet.has(eid)) { flatMesh.delete?.(); return; }
       const n = flatMesh.geometries.size();
       // Accumulate world-space vertices for this element
       let xy: [number, number][] = [];
@@ -2480,9 +2535,16 @@ export async function importIFCBuffer(
     const tMat = getMappingTargetMatrix(api, mid, fLine);
     const fMat = tMat ? multiplyMatrices(rawFMat, tMat) : rawFMat;
 
-    // Storey: use worldVertsMap Z if meshed, otherwise fall back to ObjectPlacement Z
-    const minHeight = globalYup ? (v ? v.minY : fMat[13] * scale) : (v ? v.minZ : fMat[14] * scale);
+    // Storey: use worldVertsMap Z if meshed, otherwise fall back to ObjectPlacement Z. The mesh can
+    // be Y-up while the placements are Z-up: a bottom standing at the placement's height settles it.
+    const placedAt = rawFMat[14] * scale;
+    const atPlacement = !!v && [v.minY, v.minZ].some(bottom => Math.abs(bottom - placedAt) < 0.02);
+    const minHeight = atPlacement ? placedAt : globalYup ? (v ? v.minY : fMat[13] * scale) : (v ? v.minZ : fMat[14] * scale);
     const parentId = storeyForZ(minHeight, storeyInfos) || fallbackStoreyId;
+    // Height of a hung piece. Only when its placement carries it: a shape drawn above its own
+    // origin would otherwise be raised twice when the file is patched.
+    const lift = Math.round((placedAt - (storeyInfos.find(s => s.id === parentId)?.elevation ?? 0)) * 1000) / 1000;
+    const raised = atPlacement && lift > 0.02 ? { elevation: lift } : {};
 
     // World insertion point and 2D rotation from the composed matrix. Using only
     // ObjectPlacement drops MappingTarget offsets/rotations and makes 2D furniture
@@ -2559,7 +2621,7 @@ export async function importIFCBuffer(
         items[fId] = {
           id: fId, type: 'Furniture', ifcType: 'IfcFurnishingElement', name: getName(fLine) || 'Meuble', parentId,
           GlobalId: attrStr(fLine, 'GlobalId') || mkGuid(localId),
-          geom: { x: meshFoot.minX, y: meshFoot.minY, w: meshFoot.w, d: meshFoot.d, h: meshH, rotation: 0, footprint: meshFootprint, _placementWorld: fPlacWorld },
+          geom: { x: meshFoot.minX, y: meshFoot.minY, w: meshFoot.w, d: meshFoot.d, h: meshH, rotation: 0, ...raised, footprint: meshFootprint, _placementWorld: fPlacWorld },
         } as IfcFurnitureEntity;
         continue;
       }
@@ -2582,7 +2644,7 @@ export async function importIFCBuffer(
     items[fId] = {
       id: fId, type: 'Furniture', ifcType: 'IfcFurnishingElement', name: getName(fLine) || 'Meuble', parentId,
       GlobalId: attrStr(fLine, 'GlobalId') || mkGuid(localId),
-      geom: { x: fx, y: fy, w: fw, d: fd, h: fh, rotation: fRotation, footprint: fFootprint, _placementWorld: fPlacWorld },
+      geom: { x: fx, y: fy, w: fw, d: fd, h: fh, rotation: fRotation, ...raised, footprint: fFootprint, _placementWorld: fPlacWorld },
     } as IfcFurnitureEntity;
   }
 
@@ -2645,6 +2707,41 @@ export async function importIFCBuffer(
       parentId,
       geom: { polygon, thickness, _placementWorld },
     } as IfcSlabEntity;
+  }
+
+  // ── Open sides: IfcVirtualElement and the spaces it bounds ─────────────────
+  try {
+    const boundedBy = new Map<number, string[]>();
+    if (virtualIds.length) for (const type of [WebIFC.IFCRELSPACEBOUNDARY, WebIFC.IFCRELSPACEBOUNDARY1STLEVEL, WebIFC.IFCRELSPACEBOUNDARY2NDLEVEL]) {
+      for (const relId of vecToArray(api.GetLineIDsWithType(mid, type, false))) {
+        const rel = api.GetLine(mid, relId, false) as Record<string, unknown>;
+        const element = getRef(rel['RelatedBuildingElement']), space = getRef(rel['RelatingSpace']);
+        if (!element || !space || !virtualIdSet.has(element) || items[mkId('rm', space)]?.type !== 'Room') continue;
+        const spaces = boundedBy.get(element) ?? boundedBy.set(element, []).get(element)!;
+        if (!spaces.includes(mkId('rm', space))) spaces.push(mkId('rm', space));
+      }
+    }
+    const read: string[] = [];
+    for (const localId of virtualIds) {
+      claimedExpressIds.add(localId);
+      const line = api.GetLine(mid, localId, false) as Record<string, unknown>;
+      const geom = readVirtualElement(api, mid, line, scale);
+      const globalId = attrStr(line, 'GlobalId');
+      if (!geom || !globalId) continue;
+      const { z, ...plan } = geom;
+      const boundedSpaces = boundedBy.get(localId) ?? [];
+      const heights = boundedSpaces.map(id => (items[id] as IfcSpaceEntity).geom.height);
+      const id = mkId('ve', localId), name = getName(line) || 'Côté ouvert';
+      items[id] = {
+        id, type: 'VirtualElement', ifcType: 'IfcVirtualElement', name, Name: name, GlobalId: globalId,
+        parentId: items[boundedSpaces[0]]?.parentId ?? (storeyForZ(z, storeyInfos) || fallbackStoreyId),
+        geom: { ...plan, height: plan.height || Math.min(...heights, 2.5) }, boundedSpaces,
+      } as IfcVirtualElementEntity;
+      read.push(globalId);
+    }
+    if (read.length) (items[projId] as IfcProjectEntity).readVirtualElements = read;
+  } catch (e) {
+    console.warn('[IFC] virtual element parse error', e);
   }
 
   // ── Annotations written by skAItch: dimensions, markers, saved sections ────

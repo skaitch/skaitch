@@ -35,6 +35,9 @@ export function formatLength(m: number, unit: LengthUnit): string {
   return `${formatLengthValue(m, unit)} ${unit}`;
 }
 
+/** An area with its unit: « 12,4 m² », or « 133 ft² » in feet and inches. */
+export const formatArea = (m2: number, unit: LengthUnit) => (unit === 'ft-in' ? `${Math.round(m2 / FOOT ** 2)} ft²` : `${m2.toFixed(1).replace('.', ',')} m²`);
+
 /** A length as typed back in a field of that unit: « 3,25 », « 325 », « 3250 », « 10' 8 1/2" ». */
 export function formatLengthValue(m: number, unit: LengthUnit): string {
   switch (unit) {

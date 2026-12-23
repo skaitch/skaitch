@@ -1,6 +1,7 @@
 import type { ItemsMap, IfcEntity } from '../types/ifc.js';
 import { exportIFC } from './exportIFC.js';
 import { guid } from '../data/starter.js';
+import { splitArgs, unquoteStep } from '../lib/stepText.js';
 
 import type { RoundTripResult } from '../types/bim.js';
 
@@ -34,6 +35,7 @@ const TYPE_TO_IFC: Record<string, string[]> = {
   Wall:      ['IFCWALL', 'IFCWALLSTANDARDCASE', 'IFCCURTAINWALL'],
   Door:      ['IFCDOOR', 'IFCDOORSTANDARDCASE'],
   Window:    ['IFCWINDOW', 'IFCWINDOWSTANDARDCASE', 'IFCCURTAINWALL'],
+  VirtualElement: ['IFCVIRTUALELEMENT'],
   Furniture: ['IFCFURNISHINGELEMENT', 'IFCFURNITURE', 'IFCSYSTEMFURNITUREELEMENT'],
 };
 
@@ -47,18 +49,9 @@ function indexExport(ifc: string): Map<string, { type: string; name: string }> {
   while ((m = re.exec(ifc)) !== null) {
     const [, type, argsRaw] = m;
     if (!ALL_ACCEPTED_IFC_TYPES.has(type)) continue;
-    // Extract all quoted strings
-    const quoted: string[] = [];
-    const qRe = /'((?:[^']|'')*)'/g;
-    let q: RegExpExecArray | null;
-    while ((q = qRe.exec(argsRaw)) !== null) {
-      quoted.push(q[1].replace(/''/g, "'"));
-    }
-    if (quoted.length >= 1) {
-      const globalId = quoted[0];
-      const name     = quoted[2] ?? quoted[1] ?? '';
-      idx.set(globalId, { type, name });
-    }
+    // GlobalId, OwnerHistory, Name, Description, ObjectType…: any of the last three may be missing.
+    const args = splitArgs(argsRaw);
+    if (args[0]?.startsWith("'")) idx.set(unquoteStep(args[0]), { type, name: args[2]?.startsWith("'") ? unquoteStep(args[2]) : '' });
   }
   return idx;
 }

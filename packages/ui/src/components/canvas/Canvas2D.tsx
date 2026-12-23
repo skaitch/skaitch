@@ -1,9 +1,10 @@
+import { movedOpenSides, openSideAlong } from '@skaitch/core/lib/openSides';
 import { AttentionOverlay, useAttention } from '../Attention';
 import { selectedBounds } from '../../lib/attention';
 import { captureSvg, nextFrame, type ViewportRef } from '../../lib/viewport';
 import ToolHint from '../ToolHint';
 import StairTypePicker from './StairTypePicker';
-import { trackpadView } from '../../lib/view2d';
+import { mainCluster, trackpadView } from '../../lib/view2d';
 import { roomLabelPoint } from '@skaitch/core/survey/surveyFile';
 import { buildStair, STAIR_DEFAULTS, slabOpenings, stairAscentPath, stairFlightHandles, stairFlightLengthAt, stairFlightDimensions, stairBaseCount, canStartWithWinders, type StairGeom } from '@skaitch/core/lib/stairGeometry';
 import ReliabilityLayer from './ReliabilityLayer';
@@ -158,6 +159,9 @@ function RelChip({
 }
 
 // ── Main component ────────────────────────────────────────────────────────────
+/** Tools whose element is drawn in one drag; the others work by taps. */
+const TOUCH_DRAWN = new Set<ToolType>(['Wall', 'Furniture', 'Measure', 'Dimension', 'Section', 'VirtualElement']);
+
 export default function Canvas2D({
   viewportRef, showAllStoreys = false, items, storeyId, tool, setTool, selection, setSelection,
   addItem, updateItem, deleteItems, showGrid, snapEnabled, snapSize, t, lang,
@@ -191,6 +195,8 @@ export default function Canvas2D({
   const alignRefId = useMemo(() => tool === 'alignPlan' ? defaultAlignmentReference(items, storeyId) : null, [tool, items, storeyId]);
   const alignRefPoints = useMemo(() => alignRefId ? storeyAlignmentPoints(items, alignRefId) : [], [alignRefId, items]);
   useEffect(() => { if (tool !== 'alignPlan') setAlignFrom(null); }, [tool]);
+  /** The finger on the plan: where it landed, and whether it has moved enough to draw. */
+  const touchRef = useRef<{ x: number; y: number; drawing: boolean } | null>(null);
   const lastPanMovedRef = useRef(false);
 
   useEffect(() => {
@@ -288,7 +294,8 @@ export default function Canvas2D({
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
         if (selection.length > 0) {
           e.preventDefault();
-          const toCopy = selection.map(id => items[id]).filter(Boolean);
+          // An open side only makes sense between its own rooms: it is not copied.
+          const toCopy = selection.map(id => items[id]).filter(it => it && it.type !== 'VirtualElement');
           clipboardRef.current = JSON.parse(JSON.stringify(toCopy));
           console.log('[KB] Copied items:', clipboardRef.current.length);
         }
@@ -371,6 +378,7 @@ export default function Canvas2D({
         if (e.key === 'ArrowUp') dy = step;    // World Y goes UP visually
         if (e.key === 'ArrowDown') dy = -step; // World Y goes DOWN visually
 
+        for (const side of movedOpenSides(items, selection, dx, dy)) updateItem(side.id, { geom: side.geom } as any);
         selection.forEach((id) => {
           const it = items[id];
           if (!it) return;
@@ -485,7 +493,8 @@ export default function Canvas2D({
   // ── Auto-fit ──────────────────────────────────────────────────────────────
   // Trigger auto-fit when the storey changes, or when explicitly requested
   const fitView = () => {
-    const all: [number, number][] = [];
+    let all: [number, number][] = [];
+    const groups: [number, number][][] = []; // the points of each element
     // If we have a selection of actual elements (not just the storey node itself),
     // fit to those elements; otherwise fit to the entire storey content + plan image.
     const selectionIsStoreyOnly =
@@ -499,6 +508,7 @@ export default function Canvas2D({
       : selection.map(id => items[id]).filter(it => it && (showAllStoreys || it.parentId === storeyId || it.type === 'Storey') && !hiddenIn2D(it));
 
     for (const it of targets) {
+      const first = all.length;
       if (it.type === 'Room' || it.type === 'Slab' || it.type === 'Roof') {
         for (const p of (it as any).geom.polygon) {
           if (Number.isFinite(p[0]) && Number.isFinite(p[1])) all.push(p);
@@ -520,10 +530,11 @@ export default function Canvas2D({
       } else if (it.type === 'GenericElement') {
         const g = (it as any).geom;
         all.push([Math.min(g.x, g.x + g.w), Math.min(g.y, g.y + g.d)], [Math.max(g.x, g.x + g.w), Math.max(g.y, g.y + g.d)]);
-      } else if (it.type === 'Dimension' || it.type === 'Section') {
+      } else if (it.type === 'Dimension' || it.type === 'Section' || it.type === 'VirtualElement') {
         const g = (it as any).geom;
         all.push([g.x1, g.y1], [g.x2, g.y2]);
       }
+      groups.push(all.slice(first));
     }
 
     // Always include plan image bounds when fitting to the whole storey
@@ -534,7 +545,9 @@ export default function Canvas2D({
       if (plan?.url && Number.isFinite(plan.x) && Number.isFinite(plan.y) && plan.w && plan.scale) {
         const imgW = plan.w * plan.scale;
         const imgH = plan.h * plan.scale;
-        all.push([plan.x, plan.y], [plan.x + imgW, plan.y], [plan.x, plan.y + imgH], [plan.x + imgW, plan.y + imgH]);
+        const corners: [number, number][] = [[plan.x, plan.y], [plan.x + imgW, plan.y], [plan.x, plan.y + imgH], [plan.x + imgW, plan.y + imgH]];
+        all.push(...corners);
+        groups.push(corners);
       }
     }
 
@@ -542,9 +555,13 @@ export default function Canvas2D({
       if (targets.length === 0) setView({ scale: 36, ox: 80, oy: 80 });
       return;
     }
+    const pad = 100;
+    // Too wide even at the smallest fit scale: a stray element far away would centre the view on
+    // empty ground, so fit the main group of elements instead.
+    const whole = bbox(all);
+    if (fitToStorey && ((whole.maxX - whole.minX) * 10 > size.w - pad * 2 || (whole.maxY - whole.minY) * 10 > size.h - pad * 2)) all = mainCluster(groups);
     const bb = bbox(all);
     const wW = bb.maxX - bb.minX, wH = bb.maxY - bb.minY;
-    const pad = 100;
     const sc = Math.max(10, Math.min(120, Math.min((size.w - pad * 2) / Math.max(wW, 0.1), (size.h - pad * 2) / Math.max(wH, 0.1))));
     let nextOx = (size.w - wW * sc) / 2 - bb.minX * sc;
     let nextOy = (size.h - wH * sc) / 2 + bb.maxY * sc;
@@ -651,7 +668,9 @@ export default function Canvas2D({
       }
       if (it.type === 'Room') {
         for (const wid of roomToWalls.get(id) ?? []) set.add(wid);
+        for (const side of inStorey) if (side.type === 'VirtualElement' && side.boundedSpaces.includes(id)) set.add(side.id);
       }
+      if (it.type === 'VirtualElement') for (const rid of it.boundedSpaces) set.add(rid);
     }
     for (const id of selection) set.delete(id);
     for (const id of relHoverIds) set.add(id);
@@ -659,6 +678,9 @@ export default function Canvas2D({
   }, [selection, items, wallOpenings, wallToRooms, roomToWalls, relHoverIds]);
 
   // 5. Snap targets: wall endpoints + room/slab polygon vertices
+  const [openSideRefusal, setOpenSideRefusal] = useState<'short' | 'no-room' | 'taken' | null>(null);
+  useEffect(() => setOpenSideRefusal(null), [tool]);
+
   const snapTargets = useMemo(() => {
     const pts: [number, number][] = [];
     for (const w of walls) {
@@ -842,6 +864,12 @@ export default function Canvas2D({
       // Its value label too (drawn just beside the middle of the line), which sits over a room.
       if (Math.hypot(wx - (g.x1 + g.x2) / 2, wy - (g.y1 + g.y2) / 2) <= 22 / view.scale)
         return { type: 'Dimension', id: it.id };
+    }
+    // 3e. Open sides: a line too
+    if (!hiddenTypes?.has('VirtualElement')) for (const it of inStorey) {
+      if (it.type !== 'VirtualElement') continue;
+      const { x1, y1, x2, y2 } = it.geom;
+      if (distPointToSegment(wx, wy, x1, y1, x2, y2) <= dimTol) return { type: 'VirtualElement', id: it.id };
     }
     // 4. Walls
     for (const w of walls) {
@@ -1092,6 +1120,10 @@ export default function Canvas2D({
       setDrag({ kind: 'draw-fur', x1: x0, y1: y0, x2: x0, y2: y0 });
     } else if (tool === 'Measure') {
       setDrag({ kind: 'measure', x1: wx, y1: wy, x2: wx, y2: wy });
+    } else if (tool === 'VirtualElement') {
+      const [x0, y0] = snapToEndpoints(snap(wx), snap(wy)) ?? snapToPlan(wx, wy) ?? [snap(wx), snap(wy)];
+      setOpenSideRefusal(null);
+      setDrag({ kind: 'draw-dim', x1: x0, y1: y0, x2: x0, y2: y0 });
     } else if (tool === 'Dimension' || tool === 'Section') {
       const x0 = snap(wx), y0 = snap(wy);
       setDrag({ kind: 'draw-dim', x1: x0, y1: y0, x2: x0, y2: y0 });
@@ -1217,6 +1249,7 @@ export default function Canvas2D({
       const sdx = snap(dx), sdy = snap(dy);
       const selectedIds = new Set(drag.ids);
       const movedWallIds = new Set(drag.ids.filter((id) => drag.originals[id]?.type === 'Wall'));
+      for (const side of movedOpenSides(drag.originals, drag.ids, sdx, sdy)) updateItem(side.id, { geom: side.geom } as any);
       for (const id of drag.ids) {
         const it = drag.originals[id]; if (!it) continue;
         if (it.type === 'Wall') {
@@ -1296,8 +1329,8 @@ export default function Canvas2D({
             if (dxp < bestXD) { bestXD = dxp; alignX = px; }
             if (dyp < bestYD) { bestYD = dyp; alignY = py; }
           }
-          if (alignX !== null) cx = alignX;
-          if (alignY !== null) cy = alignY;
+          if (alignX != null) cx = alignX;
+          if (alignY != null) cy = alignY;
         }
       }
       setDrag({ kind: drag.kind, points: drag.points, cursor: [cx, cy], snapPt, alignX, alignY } as any);
@@ -1306,7 +1339,8 @@ export default function Canvas2D({
     } else if (drag.kind === 'measure') {
       setDrag({ ...drag, x2: wx, y2: wy });
     } else if (drag.kind === 'draw-dim') {
-      setDrag({ ...drag, x2: snap(wx), y2: snap(wy) });
+      const [x2, y2] = (tool === 'VirtualElement' && (snapToEndpoints(snap(wx), snap(wy)) ?? snapToPlan(wx, wy))) || [snap(wx), snap(wy)];
+      setDrag({ ...drag, x2, y2 });
     }
   };
 
@@ -1324,7 +1358,7 @@ export default function Canvas2D({
       const ids: string[] = [];
       for (const it of inStorey) {
         let cx: number | undefined, cy: number | undefined;
-        if (it.type === 'Wall') { const g = (it as any).geom; cx = (g.x1 + g.x2) / 2; cy = (g.y1 + g.y2) / 2; }
+        if (it.type === 'Wall' || it.type === 'VirtualElement') { const g = (it as any).geom; cx = (g.x1 + g.x2) / 2; cy = (g.y1 + g.y2) / 2; }
         else if (it.type === 'Furniture') { const g = (it as any).geom; cx = g.x + g.w / 2; cy = g.y + g.d / 2; }
         else if (it.type === 'Technical' || it.type === 'Column' || it.type === 'Chimney') { const g = (it as any).geom; cx = g.x; cy = g.y; }
         else if (it.type === 'GenericElement') { const g = (it as any).geom; cx = g.x + g.w / 2; cy = g.y + g.d / 2; }
@@ -1453,13 +1487,26 @@ export default function Canvas2D({
         Name: label,
         GlobalId: guid(id),
         parentId: storeyId,
-        geom: { x: px, y: py, w, d, h, rotation: 0 },
+        geom: { x: px, y: py, w, d, h, rotation: 0, ...(activeElementDef?.defaults.elevation ? { elevation: activeElementDef.defaults.elevation } : {}) },
         category: activeElementDef?.category ?? 'Cuisine',
         model: activeElementDef?.id ?? 'custom',
       } as any);
 
       setSelection([id]);
       setTool('select');
+    } else if (drag.kind === 'draw-dim' && tool === 'VirtualElement') {
+      const side = openSideAlong(items, storeyId, drag);
+      setDrag(null);
+      // Refused, the tool stays active and says why.
+      if ('refused' in side) { setOpenSideRefusal(side.refused); return; }
+      const id = 've_' + Date.now(), name = `${side.rooms.map(r => r.name).join(' / ')} — ${defaultName('openSide', lang)}`;
+      addItem({
+        id, type: 'VirtualElement', ifcType: 'IfcVirtualElement', name, Name: name, GlobalId: guid(id), parentId: storeyId,
+        geom: side.geom, boundedSpaces: side.rooms.map(r => r.id),
+      });
+      setSelection([id]);
+      setTool('select');
+      return;
     } else if (drag.kind === 'draw-dim') {
       const d = Math.hypot(drag.x2 - drag.x1, drag.y2 - drag.y1);
       if (d > 0.1) {
@@ -1474,6 +1521,56 @@ export default function Canvas2D({
       setTool('select');
     }
     setDrag(null);
+  };
+
+  // ── Touch: one finger draws with the tools that draw by dragging, two fingers zoom ──
+  // A tap is left to the mouse events the browser makes of it.
+  const asMouse = (t: { clientX: number; clientY: number }) =>
+    ({ clientX: t.clientX, clientY: t.clientY, button: 0, altKey: false, metaKey: false, shiftKey: false }) as React.MouseEvent<HTMLDivElement>;
+
+  const onTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length === 2) {
+      // A second finger gives up the line being drawn.
+      touchRef.current = null;
+      const [t1, t2] = [e.touches[0], e.touches[1]];
+      setDrag({ kind: 'pan', lastDist: Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY) } as any);
+    } else if (e.touches.length === 1 && TOUCH_DRAWN.has(tool) && !(e.target as Element).closest('button, input, select, .tool-hint, .viewport-overlay')) {
+      touchRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, drawing: false };
+    }
+  };
+
+  const onTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    const finger = touchRef.current;
+    if (e.touches.length === 1 && finger) {
+      const t = e.touches[0];
+      if (finger.drawing) onMouseMove(asMouse(t));
+      else if (Math.hypot(t.clientX - finger.x, t.clientY - finger.y) > 8) {
+        finger.drawing = true;
+        onMouseDown(asMouse({ clientX: finger.x, clientY: finger.y }));
+      }
+    } else if (e.touches.length === 2 && drag && (drag as any).lastDist) {
+      const rect = wrapRef.current!.getBoundingClientRect();
+      const [t1, t2] = [e.touches[0], e.touches[1]];
+      const dist = Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
+      const midX = (t1.clientX + t2.clientX) / 2 - rect.left;
+      const midY = (t1.clientY + t2.clientY) / 2 - rect.top;
+      const [mwx, mwy] = s2w(midX, midY);
+      const newScale = Math.max(0.5, Math.min(200, view.scale * dist / (drag as any).lastDist));
+      setView({ scale: newScale, ox: midX - mwx * newScale, oy: midY + mwy * newScale });
+      setDrag({ ...drag, lastDist: dist } as any);
+    }
+  };
+
+  const onTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    const finger = touchRef.current;
+    touchRef.current = null;
+    if (finger?.drawing) {
+      // No mouse events after this one: the line would be handled twice.
+      if (e.cancelable) e.preventDefault();
+      onMouseUp(asMouse(e.changedTouches[0]));
+    }
+    // One wall per stroke: the next one starts where the finger lands.
+    if (finger?.drawing || (drag as any)?.lastDist) setDrag(null);
   };
 
   const onDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -1575,6 +1672,7 @@ export default function Canvas2D({
     if (!p.id) return undefined;
     const sel = isSel(p.id), rel = isRel(p.id), hov = isHov(p.id);
     const accent = sel ? 'var(--accent)' : rel ? 'oklch(0.6 0.2 200)' : undefined;
+    if (p.layer === 'virtual') return { stroke: accent ?? (hov ? 'var(--accent)' : 'var(--ink-2)') };
     if (p.layer === 'opening') {
       return { stroke: accent ?? (items[p.id]?.type === 'Window' ? 'var(--c-window)' : 'var(--c-door)') };
     }
@@ -1716,39 +1814,12 @@ export default function Canvas2D({
       onDoubleClick={onDoubleClick}
       onMouseLeave={() => { setHover(null); setCursorWorld(null); }}
       onContextMenu={onContextMenu}
-      onTouchStart={(e) => {
-        if (e.touches.length === 2) {
-          const t1 = e.touches[0], t2 = e.touches[1];
-          const dist = Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
-          setDrag({ kind: 'pan', lastDist: dist } as any); // Reuse 'pan' or similar for simplicity or add a new kind
-        } else {
-          // Convert single touch to mouse-like event if needed, 
-          // but for now we'll focus on pinch collision.
-        }
-      }}
-      onTouchMove={(e) => {
-        if (e.touches.length === 2) {
-          // Handled in onMouseMove / similar logic if we unify them, 
-          // but React doesn't unify touch and mouse automatically.
-          // Let's add a proper onTouchMove.
-          const rect = wrapRef.current!.getBoundingClientRect();
-          const t1 = e.touches[0], t2 = e.touches[1];
-          const dist = Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
-          const midX = (t1.clientX + t2.clientX) / 2 - rect.left;
-          const midY = (t1.clientY + t2.clientY) / 2 - rect.top;
-          
-          if (drag && (drag as any).lastDist) {
-            const delta = dist / (drag as any).lastDist;
-            const [mwx, mwy] = s2w(midX, midY);
-            const newScale = Math.max(0.5, Math.min(200, view.scale * delta));
-            setView({ scale: newScale, ox: midX - mwx * newScale, oy: midY + mwy * newScale });
-            setDrag({ ...drag, lastDist: dist } as any);
-          }
-        }
-      }}
-      onTouchEnd={() => setDrag(null)}
+      onTouchStart={onTouchStart}
+      onTouchMove={onTouchMove}
+      onTouchEnd={onTouchEnd}
+      onTouchCancel={() => { touchRef.current = null; setDrag(null); }}
     >
-      <ToolHint tool={tool} lang={lang} drawing={drag?.kind === 'draw-wall' || (tool === 'alignPlan' && !!alignFrom)}
+      <ToolHint tool={tool} lang={lang} refusal={tool === 'VirtualElement' ? openSideRefusal : null} drawing={drag?.kind === 'draw-wall' || (tool === 'alignPlan' && !!alignFrom)}
         onSelect={() => { setDrag(null); setTool('select'); }} />
       {tool === 'Stair' && <StairTypePicker form={stairForm} landing={stairLanding} onFormChange={setStairForm} onLandingChange={setStairLanding} onClose={() => setTool('select')} lang={lang} />}
       {/* ── CALIBRATION OVERLAY ── */}
@@ -1973,6 +2044,7 @@ export default function Canvas2D({
                 strokeDasharray={sel ? '4 3' : rel ? '6 3' : ''}
                 onClick={(e) => {
                   e.stopPropagation();
+                  if (tool !== 'select') return; // the end of a line drawn over the room, not a click on it
                   // An element drawn over the room (a cote, furniture…) was already picked on pointer down.
                   const rect = wrapRef.current!.getBoundingClientRect();
                   const hit = hitTest(...s2w(e.clientX - rect.left, e.clientY - rect.top));
@@ -2270,7 +2342,7 @@ export default function Canvas2D({
           const sels = selection.map((id) => items[id]).filter(Boolean);
           let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
           for (const it of sels) {
-            if (it.type === 'Wall') { const g = (it as any).geom; minX = Math.min(minX,g.x1,g.x2); maxX = Math.max(maxX,g.x1,g.x2); minY = Math.min(minY,g.y1,g.y2); maxY = Math.max(maxY,g.y1,g.y2); }
+            if (it.type === 'Wall' || it.type === 'VirtualElement') { const g = (it as any).geom; minX = Math.min(minX,g.x1,g.x2); maxX = Math.max(maxX,g.x1,g.x2); minY = Math.min(minY,g.y1,g.y2); maxY = Math.max(maxY,g.y1,g.y2); }
             else if (it.type === 'Furniture') { const g = (it as any).geom; minX = Math.min(minX,g.x,g.x+g.w); maxX = Math.max(maxX,g.x,g.x+g.w); minY = Math.min(minY,g.y,g.y+g.d); maxY = Math.max(maxY,g.y,g.y+g.d); }
             else if (it.type === 'GenericElement') { const g = (it as any).geom; minX = Math.min(minX,g.x,g.x+g.w); maxX = Math.max(maxX,g.x,g.x+g.w); minY = Math.min(minY,g.y,g.y+g.d); maxY = Math.max(maxY,g.y,g.y+g.d); }
             else if (it.type === 'Room') { const g = (it as any).geom; const bb2 = bbox(g.polygon); minX = Math.min(minX,bb2.minX); maxX = Math.max(maxX,bb2.maxX); minY = Math.min(minY,bb2.minY); maxY = Math.max(maxY,bb2.maxY); }
@@ -2402,8 +2474,8 @@ export default function Canvas2D({
           const canClose = pts.length >= 3 && distToStart < 12;
           const lastPt = pts.length > 0 ? pts[pts.length - 1] : null;
           const segDist = lastPt ? Math.hypot(cx - lastPt[0], cy - lastPt[1]) : 0;
-          const sAlignX = alignX !== null ? w2s(alignX, 0)[0] : null;
-          const sAlignY = alignY !== null ? w2s(0, alignY)[1] : null;
+          const sAlignX = alignX != null ? w2s(alignX, 0)[0] : null;
+          const sAlignY = alignY != null ? w2s(0, alignY)[1] : null;
 
           return <g pointerEvents="none" className="editor-overlay">
             {sAlignX !== null && <line x1={sAlignX} y1={0} x2={sAlignX} y2={size.h} stroke="var(--select)" strokeWidth="1" strokeDasharray="4 3" opacity="0.7" />}
@@ -2437,8 +2509,8 @@ export default function Canvas2D({
           const canClose = pts.length >= 3 && distToStart < 12;
           const lastPt = pts.length > 0 ? pts[pts.length - 1] : null;
           const segDist = lastPt ? Math.hypot(cx - lastPt[0], cy - lastPt[1]) : 0;
-          const sAlignX = alignX !== null ? w2s(alignX, 0)[0] : null;
-          const sAlignY = alignY !== null ? w2s(0, alignY)[1] : null;
+          const sAlignX = alignX != null ? w2s(alignX, 0)[0] : null;
+          const sAlignY = alignY != null ? w2s(0, alignY)[1] : null;
 
           return <g pointerEvents="none" className="editor-overlay">
             {/* Alignment guide lines */}

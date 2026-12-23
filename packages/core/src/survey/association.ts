@@ -1,6 +1,6 @@
 import type { IfcStoreyEntity, ItemsMap } from '../types/ifc.js';
 import { guid } from '../data/starter.js';
-import type { Survey } from './surveyFile.js';
+import type { StoreySurvey, Survey } from './surveyFile.js';
 import { tr } from './lang.js';
 
 /**
@@ -42,6 +42,21 @@ export function proposeAssociation(items: ItemsMap, survey: Survey, currentStore
   return result;
 }
 
+/** The attached survey without these photos or films (capture sessions): neither their image nor their mention. The survey on the phone keeps them. */
+export function withoutPhotos(survey: StoreySurvey, ids: string[]): StoreySurvey {
+  if (!ids.length) return survey;
+  const gone = new Set(ids), { photos, ...rest } = survey;
+  const kept = Object.entries(photos ?? {}).filter(([id]) => !gone.has(id));
+  return {
+    ...rest, ...(kept.length ? { photos: Object.fromEntries(kept) } : {}), removedPhotos: [...new Set([...(survey.removedPhotos ?? []), ...ids])],
+    level: { ...survey.level, rooms: survey.level.rooms.map(r => {
+      const { capture, ...room } = r.photos?.some(p => gone.has(p.id)) ? { ...r, photos: r.photos.filter(p => !gone.has(p.id)) } : r;
+      const sessions = capture?.sessions.filter(s => !gone.has(s.id)) ?? [];
+      return sessions.length === (capture?.sessions.length ?? 0) ? { ...room, ...(capture ? { capture } : {}) } : { ...room, ...(sessions.length ? { capture: { ...capture!, sessions } } : {}) };
+    }) },
+  };
+}
+
 /** Attaches survey levels to storeys, creating storeys on top of the building when asked. */
 export function applyAssociation(
   items: ItemsMap, survey: Survey, buildingId: string, association: LevelAssociation[], now = Date.now(),
@@ -60,12 +75,14 @@ export function applyAssociation(
   let level = top ? Math.max(...storeys.map(s => s.geom.level)) : -1;
   const importedAt = new Date(now).toISOString();
   const storeyIds: string[] = [];
+  // Whichever storey the level was attached to before.
+  const removed = Object.values(items).flatMap(i => (i.type === 'Storey' && i.survey?.surveyId === survey.id ? i.survey.removedPhotos ?? [] : []));
   association.forEach((a, i) => {
     if (!a.target) return;
     const surveyLevel = survey.levels.find(l => l.id === a.levelId);
     if (!surveyLevel) throw new Error(tr(`Niveau relevé introuvable : ${a.levelId}`, `Surveyed level not found: ${a.levelId}`));
     const levelPhotos = Object.fromEntries(surveyLevel.rooms.flatMap(r => (r.photos ?? []).filter(p => photos[p.id]).map(p => [p.id, photos[p.id]])));
-    const attached = { surveyId: survey.id, surveyName: survey.name, importedAt, level: surveyLevel, ...(survey.defaults ? { defaults: survey.defaults } : {}), ...(Object.keys(levelPhotos).length ? { photos: levelPhotos } : {}) };
+    const attached = withoutPhotos({ surveyId: survey.id, surveyName: survey.name, importedAt, level: surveyLevel, ...(survey.defaults ? { defaults: survey.defaults } : {}), ...(Object.keys(levelPhotos).length ? { photos: levelPhotos } : {}) }, removed);
     if (a.target === 'new') {
       const id = `lvl_srv_${now}_${i}`;
       level++;

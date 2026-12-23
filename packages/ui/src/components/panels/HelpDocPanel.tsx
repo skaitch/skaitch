@@ -67,12 +67,12 @@ export default function HelpDocPanel({ open, onClose, lang, selection, items }: 
       content: {
         fr: [
           "L'éditeur 2D est votre espace principal de dessin. Utilisez le menu de gauche pour choisir vos outils de tracé.",
-          "Raccourcis clavier majeurs : Sélectionnez (V), Mesurez (L), Ajoutez des cotations (C) pour marquer les distances réelles, ou insérez un Jalon d'ancrage (J) pour calibrer le repère du plan.",
+          "Raccourcis clavier majeurs : Sélectionnez (V), Mesurez (L), Ajoutez des cotations (C) pour marquer les distances réelles, tracez un côté ouvert (O) là où une pièce n'a pas de mur, ou insérez un Jalon d'ancrage (J) pour calibrer le repère du plan.",
           "Grille & Magnétisme (Snap) : Activez le magnétisme via le bouton d'aimantation en haut pour dessiner avec une précision de 5cm, 10cm ou 50cm."
         ],
         en: [
           "The 2D editor is your primary drafting space. Use the toolbox on the left to select drawing and modeling tools.",
-          "Major Keyboard Shortcuts: Select tool (V), Measure tape (L), Dimension lines (C) to annotate real-world sizes, or Calibration Marker (J) to align and scale import layouts.",
+          "Major Keyboard Shortcuts: Select tool (V), Measure tape (L), Dimension lines (C) to annotate real-world sizes, Open side (O) where a room has no wall, or Calibration Marker (J) to align and scale import layouts.",
           "Grid & Snapping: Toggle the grid layout (G) and enable snap controls in the toolbar to lock mouse positions to 5cm, 10cm, or 50cm increments."
         ]
       }

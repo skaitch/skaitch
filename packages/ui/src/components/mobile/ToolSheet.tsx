@@ -46,6 +46,10 @@ const TOOLS: Array<{
     icon: <path d="M3 4l6-2 8 3v11l-7 2-7-3z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />,
   },
   {
+    type: 'VirtualElement', labelFr: 'Côté ouvert', labelEn: 'Open side', color: 'var(--ink-3)',
+    icon: <path d="M4 3v14M16 3v14M6 10h2M9 10h2M12 10h2" fill="none" stroke="currentColor" strokeWidth="1.4" />,
+  },
+  {
     type: 'Slab', labelFr: 'Dalle', labelEn: 'Slab', color: 'var(--ink-3)',
     icon: <path d="M3 8l14-3 1 7-14 3z" fill="none" stroke="currentColor" strokeWidth="1.4" />,
   },

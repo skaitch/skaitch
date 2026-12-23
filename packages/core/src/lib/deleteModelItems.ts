@@ -52,6 +52,14 @@ export function deleteModelItems(prev: ItemsMap, ids: string[]): ItemsMap {
           }
         }
       }
+      // An open side goes with the last room it bounds; until then it only forgets the deleted one.
+      for (const it of Object.values(prev)) {
+        if (it.type !== 'VirtualElement' || toDel.has(it.id)) continue;
+        const left = it.boundedSpaces.filter(id => !toDel.has(id));
+        if (left.length === it.boundedSpaces.length) continue;
+        if (left.length) next[it.id] = { ...it, boundedSpaces: left };
+        else toDel.add(it.id);
+      }
       for (const id of toDel) delete next[id];
       return next;
 }

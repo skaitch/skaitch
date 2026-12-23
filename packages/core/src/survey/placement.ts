@@ -1,5 +1,5 @@
 import type { SurveyLevel, SurveyRoom, SurveyWall } from './surveyFile.js';
-import { alignedFaces, linkedFaces, wallLinks, type FaceLink } from './surveyFile.js';
+import { alignedFaces, linkedFaces, sideThickness, thicknessKnown, wallLinks, type FaceLink } from './surveyFile.js';
 import { solveRoom } from './solve.js';
 import { tr } from './lang.js';
 
@@ -88,9 +88,9 @@ function readLink(placed: SurveyWall, other: SurveyWall, a: FaceLink, b: FaceLin
   const fromPlaced = aSource !== bSource ? aSource : aMeasured !== bMeasured ? aMeasured : placedFirst;
   return {
     offset: fromPlaced ? a.offset_m : b.offset_m, fromPlaced,
-    thickness: placed.thicknessStatus === 'measured' || other.thicknessStatus !== 'measured' ? placed.thickness_m : other.thickness_m,
+    thickness: sideThickness(thicknessKnown(placed) || !thicknessKnown(other) ? placed : other),
     offsetMeasured: aMeasured || bMeasured,
-    thicknessMeasured: placed.thicknessStatus === 'measured' || other.thicknessStatus === 'measured',
+    thicknessMeasured: thicknessKnown(placed) || thicknessKnown(other),
   };
 }
 
@@ -199,7 +199,7 @@ export function placeRooms(level: SurveyLevel, tolerance = PLACEMENT_TOLERANCE_M
   const slideAlong = (room: SurveyRoom, polygon: Pt[], u: Pt, skip: Set<string>): { t: number; exact: boolean } | null => {
     for (const wall of room.walls) {
       const targets = [
-        ...linkedFaces(level, wall).map(f => ({ room: f.room, wall: f.wall, same: false, target: wall.thicknessStatus === 'measured' || f.wall.thicknessStatus !== 'measured' ? wall.thickness_m : f.wall.thickness_m })),
+        ...linkedFaces(level, wall).map(f => ({ room: f.room, wall: f.wall, same: false, target: sideThickness(thicknessKnown(wall) || !thicknessKnown(f.wall) ? wall : f.wall) })),
         ...alignedFaces(level, wall).map(f => ({ room: f.room, wall: f.wall, same: true, target: f.back.step_m })),
       ];
       for (const f of targets) {
@@ -374,7 +374,9 @@ export function placeRooms(level: SurveyLevel, tolerance = PLACEMENT_TOLERANCE_M
       if (read.offsetMeasured && read.thicknessMeasured) { sketchOnPath(r.id); continue; } // assumed only for its drawn shape
       const other = { roomId: r.id, wallId: wall.id };
       suggest(`link:${pair(from.id, fromWall.id, r.id, wall.id)}`, () => !read.offsetMeasured
-        ? { roomId: from.id, kind: 'offset', wallId: fromWall.id, other, message: tr(
+        ? { roomId: from.id, kind: 'offset', wallId: fromWall.id, other, message: fromWall.open ? tr(
+          `${r.name} : placement supposé. Mesurez, le long du côté ouvert ${wallName(from, fromWall)}, la distance depuis ${P(fromWall.from)} jusqu'à l'angle de la pièce « ${r.name} », ou indiquez un mur de ${r.name} qui en prolonge un d'une pièce placée.`,
+          `${r.name}: assumed placement. Measure, along open side ${wallName(from, fromWall)}, the distance from ${P(fromWall.from)} to the corner of the room “${r.name}”, or name a wall of ${r.name} that continues one of a placed room.`) : tr(
           `${r.name} : placement supposé. Mesurez, le long du mur ${wallName(from, fromWall)}, la distance depuis ${P(fromWall.from)} jusqu'à l'angle de la pièce « ${r.name} », ou indiquez un mur de ${r.name} qui en prolonge un d'une pièce placée.`,
           `${r.name}: assumed placement. Measure, along wall ${wallName(from, fromWall)}, the distance from ${P(fromWall.from)} to the corner of the room “${r.name}”, or name a wall of ${r.name} that continues one of a placed room.`) }
         : { roomId: from.id, kind: 'thickness', wallId: fromWall.id, other, message: tr(
@@ -423,7 +425,7 @@ function linkCandidate(level: SurveyLevel, room: SurveyRoom, placed: Set<string>
     for (const other of level.rooms) {
       if (other.id === room.id || !placed.has(other.id)) continue;
       for (const ow of other.walls) {
-        if (wallLinks(wall).some(l => l.roomId === other.id && l.wallId === ow.id)) continue;
+        if (!!wall.open !== !!ow.open || wallLinks(wall).some(l => l.roomId === other.id && l.wallId === ow.id)) continue;
         const [b0, b1] = [other.polygon[ow.from], other.polygon[ow.to]];
         const lb = Math.hypot(b1[0] - b0[0], b1[1] - b0[1]) || 1;
         if (((b1[0] - b0[0]) * u[0] + (b1[1] - b0[1]) * u[1]) / lb > -0.966) continue; // not facing

@@ -1,8 +1,10 @@
 import type { IfcEntity, IfcStoreyEntity, ItemsMap } from '../types/ifc.js';
 import { placeRooms } from './placement.js';
+import { finishesForAi } from './finishes.js';
 import { photosForElement, surveyRefOf, surveyReliability } from './reconstruct.js';
 import { levelReliability } from './reliability.js';
-import { surveyDefaults, type PhotoAnnotation, type SurveyRoom } from './surveyFile.js';
+import { openingsInFrame, surfaceFrames } from './surfaceView.js';
+import { surveyDefaults, type PhotoAnnotation, type StoreySurvey, type SurveyRoom } from './surveyFile.js';
 
 /**
  * Read-only views of a storey's survey for the AI tools (ADR 0017): structured text without image
@@ -24,7 +26,10 @@ function producedElements(items: ItemsMap, storeyId: string, surveyId: string) {
     const ref = surveyRefOf(item);
     if (!ref || item.parentId !== storeyId || ref.surveyId !== surveyId || ref.dimension || ref.technicalPointId || ref.furnitureId) continue;
     const key = ref.openingId ? `o|${ref.roomId}|${ref.openingId}` : ref.wallId ? `w|${ref.roomId}|${ref.wallId}` : `r|${ref.roomId}`;
-    (byKey.get(key) ?? byKey.set(key, []).get(key)!).push({ id: item.id, type: item.type });
+    // An open side shared by two rooms is one element: found from both of them.
+    for (const k of ref.openSide && !ref.openSide.startsWith('alone:') ? [key, `w|${ref.openSide}`] : [key]) {
+      (byKey.get(k) ?? byKey.set(k, []).get(k)!).push({ id: item.id, type: item.type });
+    }
   }
   return (key: string) => {
     const found = byKey.get(key) ?? [];
@@ -53,7 +58,7 @@ export function getSurveyForAi(items: ItemsMap, storeyId: string) {
     polygon_m: r.polygon.map(p => [round(p[0]), round(p[1])]),
     walls: r.walls.map(w => ({
       id: w.id, name: w.name ?? `P${w.from + 1}–P${w.to + 1}`, face_length_m: w.length_m, source: w.source, locked: w.locked,
-      thickness_m: w.thickness_m, thickness_status: w.thicknessStatus, reliability: reliability.wall(r.id, w.id),
+      ...(w.open ? { open_side: true } : { thickness_m: w.thickness_m, thickness_status: w.thicknessStatus }), reliability: reliability.wall(r.id, w.id),
       linked_faces: (w.links ?? []).map(l => ({ room_id: l.roomId, wall_id: l.wallId, offset_m: l.offset_m, offset_status: l.offsetStatus ?? 'estimated' })),
       aligned_faces: (w.alignments ?? []).map(a => ({ room_id: a.roomId, wall_id: a.wallId, step_m: a.step_m })),
       bim: produced(`w|${r.id}|${w.id}`),
@@ -69,6 +74,9 @@ export function getSurveyForAi(items: ItemsMap, storeyId: string) {
       id: p.id, surface: p.surface.kind, wall_id: p.surface.kind === 'wall' ? p.surface.wallId : undefined, taken_at: p.takenAt,
       available: !!survey.photos?.[p.id], annotations: annotationsForAi(p.annotations),
     })),
+    filmed_images: (r.capture?.sessions ?? []).reduce((n, s) => n + s.images, 0),
+    finishes: finishesForAi(storey.finishes?.filter(f => f.surveyId === survey.surveyId && f.roomId === r.id)),
+    furniture_proposals: (storey.furnitureProposals ?? []).filter(p => p.surveyId === survey.surveyId && p.roomId === r.id).map(p => ({ id: p.id, name: p.name, surface: p.surface, status: 'waiting for the user' })),
     bim: produced(`r|${r.id}`),
   });
   return {
@@ -79,7 +87,27 @@ export function getSurveyForAi(items: ItemsMap, storeyId: string) {
     rooms: level.rooms.map(room),
     closure_checks: placement.closures.map(c => ({ room_ids: c.roomIds, wall_ids: c.wallIds, gap_m: round(c.gap), message: c.message })),
     suggested_cote: placement.next?.message ?? null,
-    notes: 'Read-only. Face lengths are measured on the finished inner face. Photo annotation positions are relative to the image (0–1, origin top-left). Photo cotes are typed on site, never derived from pixels. Use get_survey_photo to see a photo.',
+    notes: 'Read-only. An entry of walls with open_side has no wall: the room is open there, such as a kitchen open to the living room; the model has a VirtualElement (IfcVirtualElement) there, a line without matter shared by the rooms it separates, and nothing is hung or finished on it. Face lengths are measured on the finished inner face. Photo annotation positions are relative to the image (0–1, origin top-left). Photo cotes are typed on site, never derived from pixels. Use get_survey_photo to see a photo: a wall that has one is looked at there first, it is sharper than the film. When filmed_images is above 0 the room was filmed: get_filmed_surface shows one of its walls, its floor or its ceiling, or with surface "room" an overview and its photos.',
+  };
+}
+
+/** Photos taken on site of a wall, the best evidence of what stands along it. */
+export const wallPhotos = (survey: StoreySurvey, room: SurveyRoom, wallId?: string) =>
+  (room.photos ?? []).flatMap(p => (p.surface.kind === 'wall' && (!wallId || p.surface.wallId === wallId) && survey.photos?.[p.id] ? [{ photo_id: p.id, wall_id: p.surface.wallId }] : []));
+
+/** What gives a wall photo its scale: the wall seen from inside, its length, its neighbours and its openings. */
+function photographedWall(survey: StoreySurvey, room: SurveyRoom, wallId: string) {
+  const ceiling = room.ceilingHeight_m ?? surveyDefaults(survey).ceilingHeight_m;
+  const wall = room.walls.find(w => w.id === wallId), frame = surfaceFrames(room, ceiling).find(f => f.key === wallId);
+  if (!wall || !frame) return {};
+  const beside = (corner: number) => ({ corner: `P${corner + 1}`, next_wall_id: room.walls.find(w => w.id !== wallId && (w.from === corner || w.to === corner))?.id });
+  return {
+    wall: {
+      label: frame.label, length_m: round(frame.width_m), ceiling_height_m: ceiling, ceiling_height_is_default: room.ceilingHeight_m === undefined,
+      left: beside(wall.to), right: beside(wall.from),
+      openings: openingsInFrame(survey.level, room, frame).map(o => ({ kind: o.kind, x_m: round(o.x_m), y_m: round(o.y_m), w_m: round(o.w_m), h_m: round(o.h_m) })),
+    },
+    notes: 'The wall is seen from inside the room: x_m goes from its left corner to the right, y_m from the ceiling down, as in propose_room_furniture. What stands in front of the wall looks larger than on the wall itself, so never scale fronts with the corners of the wall: use marks standing at the same depth.',
   };
 }
 
@@ -95,6 +123,7 @@ export function getSurveyPhotoForAi(items: ItemsMap, photoId: string) {
         photo_id: p.id, storey_id: storey.id, room: { id: r.id, name: r.name },
         surface: p.surface.kind, wall_id: p.surface.kind === 'wall' ? p.surface.wallId : undefined, taken_at: p.takenAt,
         annotations: annotationsForAi(p.annotations),
+        ...(p.surface.kind === 'wall' ? photographedWall(survey, r, p.surface.wallId) : {}),
         ...(url ? { image_url: url } : { error: 'The image of this photo is not in the project.' }),
       };
     }
@@ -107,12 +136,12 @@ export function getSurveyPhotoForAi(items: ItemsMap, photoId: string) {
  * survey and photos), plus its survey reliability and the ids of its photos.
  */
 export function elementForAi(items: ItemsMap, item: IfcEntity) {
-  if (item.type === 'Storey' && (item as IfcStoreyEntity).survey) {
-    const { survey, ...rest } = item as IfcStoreyEntity;
-    return { ...rest, survey: { id: survey!.surveyId, name: survey!.surveyName, imported_at: survey!.importedAt, note: 'Call get_survey for its content.' } };
+  if (item.type === 'Storey' && ((item as IfcStoreyEntity).survey || (item as IfcStoreyEntity).finishes)) {
+    const { survey, finishes, ...rest } = item as IfcStoreyEntity;
+    return { ...rest, ...(finishes ? { finishes: finishesForAi(finishes) } : {}), ...(survey ? { survey: { id: survey.surveyId, name: survey.surveyName, imported_at: survey.importedAt, note: 'Call get_survey for its content.' } } : {}) };
   }
   const reliability = surveyReliability(item);
   if (!reliability) return item;
   const { surveyRef, ...rest } = item as IfcEntity & { surveyRef?: unknown };
-  return { ...rest, survey_reliability: reliability, survey_photo_ids: photosForElement(items, item.id).map(p => p.id) };
+  return { ...rest, survey_reliability: reliability, survey_photo_ids: photosForElement(items, item.id, item.type === 'Room' ? 'roomGallery' : 'element').map(p => p.id) };
 }

@@ -1,7 +1,7 @@
 import { globalPlan } from './globalPlan.js';
 import { solveRoom } from './solve.js';
 import { placeRooms } from './placement.js';
-import { isLinked, surveyDefaults, surveyWarnings, technicalPointReady, type Survey, type SurveyRoom, type SurveyTechnicalPoint, type SurveyWall } from './surveyFile.js';
+import { isLinked, surveyDefaults, thicknessKnown, surveyWarnings, technicalPointReady, type Survey, type SurveyRoom, type SurveyTechnicalPoint, type SurveyWall } from './surveyFile.js';
 import { TECHNICAL_CATALOGUE } from '../data/technicalCatalogue.js';
 import { tr } from './lang.js';
 
@@ -54,7 +54,7 @@ export function surveyChecks(survey: Survey): SurveyCheck[] {
       const solved = solveRoom(room);
       if (!unmeasured.length && solved.status === 'underconstrained' && !placement.rooms.get(room.id)!.resolvedByNeighbours) checks.push({ severity: 'warning', roomId: room.id, message: tr(`${room.name} : ${solved.hint}`, `${room.name}: ${solved.hint}`) });
       if (room.ceilingHeight_m === undefined) checks.push({ severity: 'info', roomId: room.id, message: tr(`${room.name} : hauteur sous plafond non renseignée (${surveyDefaults(survey).ceilingHeight_m.toFixed(2).replace('.', ',')} m par défaut).`, `${room.name}: ceiling height not entered (${surveyDefaults(survey).ceilingHeight_m.toFixed(2)} m by default).`) });
-      const estimated = room.walls.filter(w => w.thicknessStatus === 'estimated' && !isLinked(w)).length;
+      const estimated = room.walls.filter(w => !thicknessKnown(w) && !isLinked(w)).length;
       if (estimated) checks.push({ severity: 'info', roomId: room.id, message: tr(`${room.name} : épaisseur estimée pour ${estimated} mur(s).`, `${room.name}: thickness estimated for ${estimated} wall(s).`) });
       checks.push(...technicalPointChecks(room, room.ceilingHeight_m ?? surveyDefaults(survey).ceilingHeight_m));
     }

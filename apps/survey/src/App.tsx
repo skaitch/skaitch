@@ -1,6 +1,6 @@
 import { DraftingCompass, X, Building, Building2, Castle, Church, Factory, Home, Hotel, House, Plus, School, Store, Tent, Warehouse, Archive, ArchiveRestore, ChevronLeft, ArrowDownToLine, ArrowLeftRight, ArrowRight, ArrowUpFromLine, Camera, Check, ChevronDown, ChevronUp, CloudUpload, Columns2, DoorClosed, DoorOpen, Ellipsis, FlipHorizontal2, Info, Link, Link2, List, Lock, LockOpen, Map as MapIcon, MousePointer2, Move, MoveHorizontal, OctagonX, PenLine, RectangleHorizontal, Redo2, RotateCcwSquare, Ruler, Scaling, Settings, Slash, Square, StickyNote, Trash2, TriangleAlert, TriangleRight, Undo2, Upload } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { OPENING_OPERATIONS, SURVEY_FORMAT_VERSION, alignedFaces, isLinked, linkedFaces, surveyDefaults, surveyWarnings, type OpeningKind, type OpeningOperation, type Survey, type SurveySurface } from '@skaitch/core/survey/surveyFile';
+import { OPENING_OPERATIONS, SURVEY_FORMAT_VERSION, alignedFaces, captureSessions, isLinked, linkedFaces, surveyDefaults, surveyWarnings, type OpeningKind, type OpeningOperation, type Survey, type SurveySurface } from '@skaitch/core/survey/surveyFile';
 import { addAdjacentRoom, addDiagonal, makeRectangle, setRightAngles, fitRoomToCotes, setRoomFrozen, wallLabel, setSurveyDefaults, setLinkOffset, setWallThickness, replaceRooms, setAlignmentStep, unalignFaces, unlinkFaces, addPhoto, addPhotoMeasure, addPhotoNote, updatePhotoMeasure, deletePhoto, deletePhotoAnnotation, updatePhotoNote, deleteControl, setAngle, deleteOpening, deleteRoom, newSurvey, renameRoom, setCeilingHeight, updateOpening } from '@skaitch/core/survey/edit';
 import SurveyEditor, { reopenHints, type SurveyTool } from '@skaitch/ui/components/survey/SurveyEditor';
 import { getLengthUnit, setLengthUnit, useLengthUnit } from '@skaitch/ui/components/survey/lengthUnit';
@@ -13,12 +13,14 @@ import { DEFAULT_SERVER, forgetPairing, loadPairing, pairFromQr, savePairing, se
 import { readQrFromImage, scanLive } from './scanQr';
 import { applyTheme, setTheme, THEMES, useTheme, type ThemeId } from './theme';
 import GlobalPlan from './GlobalPlan';
+import RoomCaptureTrial from './RoomCaptureTrial';
+import { forgottenCaptures, purgeUnusedCaptures, type StoredCapture } from './captures';
 import WallElevation from './WallElevation';
 import Sheet from './Sheet';
 import PhotoNoteMarker from './PhotoNoteMarker';
 import { Sofa } from 'lucide-react';
 import { SURVEY_FURNITURE_MODELS } from '@skaitch/core/survey/surveyFile';
-import { deleteSurveyFurniture, setSurveyFurniture } from '@skaitch/core/survey/edit';
+import { deleteRoomCapture, deleteSurveyFurniture, setRoomCapture, setSurveyFurniture } from '@skaitch/core/survey/edit';
 import { FurnitureCatalogue, FurnitureDetails, FurnitureSelection } from './FurnitureSheet';
 import { globalPlan } from '@skaitch/core/survey/globalPlan';
 import { solveRoom } from '@skaitch/core/survey/solve';
@@ -447,9 +449,10 @@ function SurveyScreen({ initial, onClose }: { initial: Survey; onClose: () => vo
   const furniture = room?.furniture?.find(f => f.id === selectedFurniture);
   const furnitureToPlace = SURVEY_FURNITURE_MODELS.find(model => model.id === furnitureModel);
   const furnitureDock = view === 'room' && tool === 'furniture' && !!room && !room.frozen && !!furnitureToPlace;
-  const walls = level.rooms.flatMap(r => r.walls);
+  // Open sides have a length to measure, but are not walls.
+  const sides = level.rooms.flatMap(r => r.walls), walls = sides.filter(w => !w.open);
   // Deduced lengths count as known: they follow from measured ones.
-  const measured = walls.filter(w => w.locked || w.source === 'computed').length;
+  const measured = sides.filter(w => w.locked || w.source === 'computed').length;
   const openings = level.rooms.reduce((n, r) => n + (r.openings?.length ?? 0), 0);
   const photoCount = level.rooms.reduce((n, r) => n + (r.photos?.length ?? 0), 0);
   const warnings = surveyWarnings(survey).length + globalPlan(level).discrepancies.length;
@@ -480,7 +483,7 @@ function SurveyScreen({ initial, onClose }: { initial: Survey; onClose: () => vo
   return (
     <div className="app survey-screen">
       <header className="app-header">
-        <button className="iconbtn dark" aria-label={tr('Retour', 'Back')} onClick={async () => { await saving.current; await purgeUnusedPhotos(survey); onClose(); }}>‹</button>
+        <button className="iconbtn dark" aria-label={tr('Retour', 'Back')} onClick={async () => { await saving.current; await purgeUnusedPhotos(survey); await purgeUnusedCaptures(survey).catch(() => {}); onClose(); }}>‹</button>
         <div className="head-middle">
           <div className="head-title">{survey.name}</div>
         </div>
@@ -674,7 +677,7 @@ function SurveyScreen({ initial, onClose }: { initial: Survey; onClose: () => vo
               );
             })}
             actions={<>
-              <span className="dock-stats">{walls.length} {tr('murs', 'walls')} · {openings} {tr('ouv.', 'open.')}<br /><b>{measured}/{walls.length}</b> {tr('cotés', 'measured')}{warnings ? ` · ${warnings} ${tr('écart(s)', 'gap(s)')}` : ''}</span>
+              <span className="dock-stats">{walls.length} {tr('murs', 'walls')} · {openings} {tr('ouv.', 'open.')}<br /><b>{measured}/{sides.length}</b> {tr('cotés', 'measured')}{warnings ? ` · ${warnings} ${tr('écart(s)', 'gap(s)')}` : ''}</span>
               <button className="primary-btn" onClick={() => { setMenuPage('export'); setSheet('menu'); }}><Upload /> {tr('Exporter', 'Export')}</button>
             </>} />
         </div>
@@ -767,6 +770,9 @@ function SurveyScreen({ initial, onClose }: { initial: Survey; onClose: () => vo
           <p className="hint">{room.frozen
             ? tr('Pièce figée : ses cotes, son tracé, ses ouvertures et sa position ne peuvent plus être modifiés, ni la pièce supprimée.', 'Frozen room: its cotes, drawing, openings and position can no longer be changed, nor the room deleted.')
             : tr('Figer la pièce empêche de la modifier ou de la supprimer par erreur.', 'Freezing the room prevents changing or deleting it by mistake.')}</p>
+          <RoomCaptureTrial key={room.id} survey={survey} room={room} onMessage={setToast}
+            onAttach={session => { try { change(setRoomCapture(survey, room.id, session)); return true; } catch (e) { setToast((e as Error).message); return false; } }}
+            onDetach={() => safe(() => deleteRoomCapture(survey, room.id))} />
           {confirmDelete ? (
             <div className="notice" style={{ marginTop: 12 }}>
               {tr(`Supprimer « ${room.name} », ses ouvertures et ses photos ? « Annuler » (↶) la rétablit.`, `Delete “${room.name}”, its openings and photos? Undo (↶) brings it back.`)}
@@ -866,7 +872,7 @@ function SurveyScreen({ initial, onClose }: { initial: Survey; onClose: () => vo
           {menuPage === 'main' && <>
           <div className="stat-row">
             <div className="stat-card"><b>{level.rooms.length}</b><small>{tr('pièces', 'rooms')}</small></div>
-            <div className="stat-card"><b>{measured}/{walls.length}</b><small>{tr('murs cotés', 'measured')}</small></div>
+            <div className="stat-card"><b>{measured}/{sides.length}</b><small>{tr('cotés', 'measured')}</small></div>
             <div className="stat-card"><b>{openings}</b><small>{tr('ouvertures', 'openings')}</small></div>
           </div>
           {warnings > 0 && <div className="notice">{tr(`${warnings} écart(s) entre cotes mesurées et dessin : rien n’est corrigé automatiquement.`, `${warnings} discrepancy(ies) between measured lengths and drawing: nothing is corrected automatically.`)}</div>}
@@ -927,6 +933,8 @@ function SurveyScreen({ initial, onClose }: { initial: Survey; onClose: () => vo
           {menuPage === 'export' && <>
           {photoCount > 0 && <div className="notice">{tr(`Le fichier contiendra ${photoCount} photo(s) d’intérieur, sans position GPS ni informations d’appareil. Partagez-le uniquement avec les personnes concernées par le chantier.`,
             `The file will contain ${photoCount} interior photo(s), without GPS position or device data. Share it only with people involved in the site.`)}</div>}
+          {captureSessions(survey).length > 0 && <div className="notice">{tr('Les images des pièces filmées ne sont pas dans le fichier exporté : envoyez le relevé vers skAItch sur votre ordinateur pour les transmettre.',
+            'The images of filmed rooms are not in the exported file: send the survey to skAItch on your computer to transfer them.')}</div>}
           <p className="hint">{tr('Le fichier relevé s’importe dans l’onglet Survey d’un étage de SkAItch.', 'The survey file is imported in the Survey tab of a SkAItch storey.')}</p>
           <div className="sheet-actions">
             <button className="secondary-btn" onClick={() => setSheet(null)}>{tr('Fermer', 'Close')}</button>
@@ -935,7 +943,7 @@ function SurveyScreen({ initial, onClose }: { initial: Survey; onClose: () => vo
               catch (e) { setToast((e as Error).message); }
             }}><Upload /> {surveyChecks(survey).some(c => c.severity === 'error') ? tr('Exporter quand même', 'Export anyway') : tr('Exporter', 'Export')}</button>
           </div>
-          <SendPanel survey={survey} beforeSend={() => saving.current} onDone={msg => { setSheet(null); setToast(msg); }} />
+          <SendPanel survey={survey} onAttach={c => safe(() => setRoomCapture(survey, c.roomId, { id: c.id, startedAt: c.startedAt, images: c.images }))} beforeSend={() => saving.current} onDone={msg => { setSheet(null); setToast(msg); }} />
           </>}
           {menuPage === 'settings' && <>
           <h4>{tr('Langue', 'Language')}</h4>
@@ -1035,18 +1043,18 @@ function LinkSheet({ survey, a, b, onClose, onEdit }: {
     return next;
   });
   return (
-    <Sheet eyebrow={tr('Murs liés', 'Linked walls')} title={`${ra.name.trim()} · ${wallLabel(wa)} ⇄ ${rb.name.trim()} · ${wallLabel(wb)}`} onClose={onClose}>
-      <p>{tr('C’est le même mur. Saisissez ce que vous avez mesuré ; sinon, les valeurs restent estimées et le plan global les demandera.',
+    <Sheet eyebrow={wa.open ? tr('Côtés ouverts liés', 'Linked open sides') : tr('Murs liés', 'Linked walls')} title={`${ra.name.trim()} · ${wallLabel(wa)} ⇄ ${rb.name.trim()} · ${wallLabel(wb)}`} onClose={onClose}>
+      <p>{wa.open ? tr('Aucun mur ne sépare ces deux pièces : leurs côtés sont sur la même ligne.', 'No wall separates these two rooms: their sides are on the same line.') : tr('C’est le même mur. Saisissez ce que vous avez mesuré ; sinon, les valeurs restent estimées et le plan global les demandera.',
         'They are one wall. Type what you measured; otherwise the values stay estimated and the global plan will ask for them.')}</p>
       <div className="fields">
         <label className="field">{tr(`Décalage (${U()})`, `Offset (${U()})`)}
           <input inputMode={lengthInput()} value={offset ?? fmtValue(link.offset_m)} onChange={e => setOffset(e.target.value)} />
           <small>{link.offsetStatus === 'measured' ? tr('mesuré', 'measured') : tr('estimé', 'estimated')}</small>
         </label>
-        <label className="field">{tr(`Épaisseur (${U()})`, `Thickness (${U()})`)}
+        {!wa.open && <label className="field">{tr(`Épaisseur (${U()})`, `Thickness (${U()})`)}
           <input inputMode={lengthInput()} value={thickness ?? fmtValue(wa.thickness_m)} onChange={e => setThickness(e.target.value)} />
           <small>{wa.thicknessStatus === 'measured' ? tr('mesurée', 'measured') : tr('estimée', 'estimated')}</small>
-        </label>
+        </label>}
       </div>
       <p className="hint">{tr(`Décalage : le long de « ${wallLabel(wa)} » de ${ra.name.trim()}, depuis P${wa.from + 1} jusqu’à l’angle de ${rb.name.trim()}.`,
         `Offset: along “${wallLabel(wa)}” of ${ra.name.trim()}, from P${wa.from + 1} to the corner of ${rb.name.trim()}.`)}</p>
@@ -1147,14 +1155,14 @@ function PhotosSheet({ survey, level, room, initialPoint, onClose, onAdd, onDele
   const [allPhotos, setAllPhotos] = useState(false);
   const initialWall = room.technicalPoints?.find(p => p.id === initialPoint)?.wallId;
   // The surface last photographed in this room stays chosen, so a series of shots on one wall is not asked again.
-  const [target, setTargetState] = useState(() => initialWall ? `wall:${initialWall}` : lastSurface.get(room.id) ?? (room.walls[0] ? `wall:${room.walls[0].id}` : 'floor'));
+  const [target, setTargetState] = useState(() => initialWall ? `wall:${initialWall}` : lastSurface.get(room.id) ?? (w => (w ? `wall:${w.id}` : 'floor'))(room.walls.find(w => !w.open)));
   const setTarget = (t: string) => { lastSurface.set(room.id, t); setTargetState(t); setAllPhotos(false); };
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const surfaceLabel = (s: SurveySurface) => s.kind === 'floor' ? tr('Sol', 'Floor') : s.kind === 'ceiling' ? tr('Plafond', 'Ceiling')
     : `${tr('Mur', 'Wall')} ${(w => w ? wallLabel(w) : '?')(room.walls.find(w => w.id === s.wallId))}`;
-  const surfaces: SurveySurface[] = [{ kind: 'floor' }, { kind: 'ceiling' }, ...room.walls.map(w => ({ kind: 'wall' as const, wallId: w.id }))];
+  const surfaces: SurveySurface[] = [{ kind: 'floor' }, { kind: 'ceiling' }, ...room.walls.filter(w => !w.open).map(w => ({ kind: 'wall' as const, wallId: w.id }))];
   const surface = surfaces.find(s => surfaceKey(s) === target) ?? surfaces[0];
   const wall = surface.kind === 'wall' ? room.walls.find(w => w.id === surface.wallId) : undefined;
   const photos = (room.photos ?? []).filter(p => allPhotos || surfaceKey(p.surface) === surfaceKey(surface));
@@ -1172,7 +1180,8 @@ function PhotosSheet({ survey, level, room, initialPoint, onClose, onAdd, onDele
 
   const editing = open ? room.photos?.find(p => p.id === open) : undefined;
   if (editing && urls[editing.id]) return (
-    <PhotoEditor photo={editing} url={urls[editing.id]} label={`${surfaceLabel(editing.surface)} · ${room.name.trim()}`} roomId={room.id} frozen={!!room.frozen} onEdit={onEdit} onBack={() => setOpen(null)} />
+    <PhotoEditor photo={editing} url={urls[editing.id]} label={`${surfaceLabel(editing.surface)} · ${room.name.trim()}`} roomId={room.id} frozen={!!room.frozen} onEdit={onEdit} onBack={() => setOpen(null)}
+      onDelete={() => { setOpen(null); void onDelete(editing.id); }} />
   );
   const showingElevation = !!wall && section === 'elevation';
   return (
@@ -1246,9 +1255,9 @@ function DimLine({ p1, p2, size, zoom, active }: { p1: [number, number]; p2: [nu
 }
 
 /** Photo editor (prototype « Éditeur photo »): post-its placed, dragged and edited on the image. */
-function PhotoEditor({ photo, url, label, roomId, frozen, onEdit, onBack }: {
+function PhotoEditor({ photo, url, label, roomId, frozen, onEdit, onBack, onDelete }: {
   photo: Photo; url: string; label: string; roomId: string; frozen: boolean;
-  onEdit: (f: (s: Survey) => Survey, gesture?: boolean) => void; onBack: () => void;
+  onEdit: (f: (s: Survey) => Survey, gesture?: boolean) => void; onBack: () => void; onDelete: () => void;
 }) {
   const stage = useRef<HTMLDivElement>(null);
   const [tool, setTool] = useState<'none' | 'note' | 'measure'>('none');
@@ -1324,6 +1333,7 @@ function PhotoEditor({ photo, url, label, roomId, frozen, onEdit, onBack }: {
         <button className={`compact-btn ${tool === 'note' ? 'on' : ''}`} aria-pressed={tool === 'note'} onClick={() => { setDraft(null); setTool(tool === 'note' ? 'none' : 'note'); }}><StickyNote /> Post-it</button>
         <button className={`compact-btn ${tool === 'measure' ? 'on' : ''}`} aria-pressed={tool === 'measure'} onClick={() => { setDraft(null); setTool(tool === 'measure' ? 'none' : 'measure'); }}><MoveHorizontal /> {tr('Cote', 'Length')}</button>
         <button className={`compact-btn ${list ? 'on' : ''}`} aria-pressed={list} aria-label={tr('Annotations', 'Annotations')} onClick={() => setList(!list)}><List /> {notes.length + measures.length}</button>
+        <button className="compact-btn" aria-label={tr('Supprimer la photo', 'Delete photo')} disabled={frozen} onClick={onDelete}><Trash2 /></button>
       </div>
       {/* The photo fills the free screen, at its own proportions, so the annotations keep their place. */}
       <div ref={wrap} className="photo-stage-wrap" style={{ ['--ar' as string]: `${photo.width} / ${photo.height}` }}
@@ -1546,7 +1556,7 @@ function PhotoEditor({ photo, url, label, roomId, frozen, onEdit, onBack }: {
  * Sending to the account (ADR 0011): optional pairing with a skAItch account, then « Envoyer vers
  * skAItch ». Each send is a new revision; an interrupted send resumes.
  */
-function SendPanel({ survey, beforeSend, onDone }: { survey: Survey; beforeSend: () => Promise<void>; onDone: (message: string) => void }) {
+function SendPanel({ survey, onAttach, beforeSend, onDone }: { survey: Survey; onAttach: (capture: StoredCapture) => void; beforeSend: () => Promise<void>; onDone: (message: string) => void }) {
   const [pairing, setPairing] = useState<Pairing | null | undefined>(undefined);
   const [form, setForm] = useState<{ server: string; key: string } | null>(null);
   const [progress, setProgress] = useState<[number, number] | null>(null);
@@ -1561,6 +1571,12 @@ function SendPanel({ survey, beforeSend, onDone }: { survey: Survey; beforeSend:
     finally { setScanning(false); }
   };
   useEffect(() => { void loadPairing().then(p => setPairing(p ?? null)); }, []);
+  const [forgotten, setForgotten] = useState<Awaited<ReturnType<typeof forgottenCaptures>>>([]);
+  useEffect(() => {
+    let current = true;
+    void forgottenCaptures(survey).then(f => { if (current) setForgotten(f); }, () => {});
+    return () => { current = false; };
+  }, [survey]);
   if (pairing === undefined) return null;
   const host = pairing ? (pairing.name ? `${pairing.name} (${new URL(pairing.server).host})` : new URL(pairing.server).host) : '';
   // Pairing by photographing the QR code shown in skAItch (web or desktop app on the same Wi-Fi).
@@ -1606,6 +1622,12 @@ function SendPanel({ survey, beforeSend, onDone }: { survey: Survey; beforeSend:
       ) : pairing ? (
         <>
           <p className="hint">{tr(`Appairé avec ${host}.`, `Paired with ${host}.`)} <button className="compact-btn" onClick={async () => { await forgetPairing(); setPairing(null); }}>{tr('Oublier', 'Forget')}</button></p>
+          {!progress && forgotten.map(({ roomName, capture }) => (
+            <div key={capture.id} className="notice">
+              {tr(`${roomName} : ${capture.images} images filmées ne sont pas rattachées à la pièce et ne seront pas envoyées.`, `${roomName}: ${capture.images} filmed images are not attached to the room and will not be sent.`)}
+              <button type="button" className="secondary-btn" style={{ width: '100%', marginTop: 8 }} onClick={() => onAttach(capture)}>{tr('Les ajouter au relevé', 'Add them to the survey')}</button>
+            </div>
+          ))}
           {progress && <div className="notice good" role="status">{tr('Envoi', 'Sending')} {progress[0]}/{progress[1]}…</div>}
           <div className="sheet-actions" style={{ marginTop: 8 }}>
             <button className="primary-btn" disabled={!!progress} onClick={async () => {
@@ -1614,7 +1636,11 @@ function SendPanel({ survey, beforeSend, onDone }: { survey: Survey; beforeSend:
               try {
                 await beforeSend();
                 const r = await sendSurvey(survey, pairing, (d, t) => setProgress([d, t]));
-                onDone(tr(`Relevé envoyé à skAItch (révision ${r.revision})`, `Survey sent to skAItch (revision ${r.revision})`));
+                const sent = tr(`Relevé envoyé à skAItch (révision ${r.revision})`, `Survey sent to skAItch (revision ${r.revision})`);
+                // Shown in place, not as a passing message: part of the survey did not leave the phone.
+                if (r.captures === 'unsupported') setError(`${sent}. ${tr('Les images des pièces filmées n’ont pas été envoyées : seule une version à jour de skAItch sur ordinateur les reçoit.', 'The images of filmed rooms were not sent: only an up-to-date skAItch on a computer receives them.')}`);
+                else if (r.captures === 'missing') setError(`${sent}. ${tr('Des images de pièces filmées sont introuvables sur ce téléphone.', 'Some images of filmed rooms were not found on this phone.')}`);
+                else onDone(r.transferred === undefined ? sent : `${sent} · ${tr(`${size(r.transferred)} transférés`, `${size(r.transferred)} transferred`)}`);
               } catch (err) { setError((err as Error).message); }
               finally { setProgress(null); }
             }}><CloudUpload /> {tr('Envoyer vers skAItch', 'Send to skAItch')}</button>
@@ -1629,6 +1655,8 @@ function SendPanel({ survey, beforeSend, onDone }: { survey: Survey; beforeSend:
     </div>
   );
 }
+
+const size = (bytes: number) => (bytes < 1e6 ? `${Math.ceil(bytes / 1024)} ${tr('Ko', 'KB')}` : `${(bytes / 1e6).toFixed(1)} ${tr('Mo', 'MB')}`);
 
 /** Full-screen camera viewfinder; the QR code is detected as soon as it is in the frame. */
 function QrScanner({ onCode, onClose }: { onCode: (text: string) => void; onClose: (error?: string) => void }) {

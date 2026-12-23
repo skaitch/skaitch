@@ -3,7 +3,7 @@ import { makeT } from '@skaitch/core/data/i18n';
 /** What an action applies to, as a key of the shared dictionaries. */
 const SUBJECTS: [RegExp, string][] = [
   [/storey_(floorplan|plan_image)|background_geometry/, 'plan_2d'],
-  [/connect_walls|wall/, 'wall'], [/door/, 'door'], [/window/, 'window'], [/space/, 'room'], [/slab/, 'slab'],
+  [/connect_walls|wall/, 'wall'], [/door/, 'door'], [/window/, 'window'], [/space|surface/, 'room'], [/slab/, 'slab'],
   [/roof/, 'roof'], [/stair/, 'stair'], [/column/, 'column'], [/chimney/, 'chimney'], [/dimension/, 'Dimension'],
   [/furniture/, 'furniture'], [/marker/, 'Marker'], [/technical/, 'technical'], [/section/, 'Section'],
   [/sheet/, 'Sheets'], [/storey/, 'storey'], [/properties/, 'properties'], [/_view/, 'View'],
@@ -17,7 +17,7 @@ export function toolLabel(name: string, lang: string): string {
   if (/^export_|^inject_ifc$/.test(name)) return name === 'export_sheet' ? `${t('Export')} · ${t('Sheets')}` : name === 'inject_ifc' ? `${t('Import')} · IFC` : `${t('Export')} · IFC`;
   const action = /^(create|add)_/.test(name) ? 'Creation'
     : /^delete_/.test(name) ? 'Removal'
-    : /^(update|align|connect)_|^apply_model_batch$/.test(name) ? 'Change'
+    : /^(update|align|connect|propose|resolve)_|^apply_model_batch$/.test(name) ? 'Change'
     : /^(get|list|select)_|^execute_script$/.test(name) ? 'Reading'
     : /^measure_/.test(name) ? 'Measure'
     : /^(set|capture)_view$/.test(name) ? 'View' : null;

@@ -84,6 +84,7 @@ export function itemDimensions(item: IfcEntity): string {
   if (item.type === 'Door' || item.type === 'Window') return formatDims([g.width, g.height]);
   if (item.type === 'Furniture' || item.type === 'GenericElement') return formatDims([g.w, g.d, g.h]);
   if (item.type === 'Room' || item.type === 'Slab' || item.type === 'Roof') return formatArea(polyArea(g.polygon || []));
+  if (item.type === 'VirtualElement') return formatDims([Math.hypot(g.x2 - g.x1, g.y2 - g.y1), g.height]);
   if (item.type === 'Dimension') return formatLength(Math.hypot(g.x2 - g.x1, g.y2 - g.y1));
   return '';
 }

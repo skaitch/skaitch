@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { TOOL_HINTS } from '@skaitch/core/ai/tools';
+import { movedUp } from '@skaitch/ui/components/ChatPanel';
 import ChatText from '@skaitch/ui/components/chat/ChatText';
 import ToolCalls, { groupCalls } from '@skaitch/ui/components/chat/ToolCalls';
 import { toolLabel } from '@skaitch/ui/lib/toolLabels';
@@ -48,4 +49,11 @@ it('never turns model output into markup, and survives unfinished streaming text
   expect(text('<img src=x onerror=alert(1)>')).not.toContain('<img');
   for (const partial of ['```', '**bold', '|', '| A |\n|--', '- ', '`', '#']) expect(() => text(partial)).not.toThrow();
   expect(text('2 * 3 * 4')).toContain('2 * 3 * 4');
+});
+
+it('lets the user scroll up while an answer is being written', () => {
+  const at = (scrollTop: number, scrollHeight = 1000) => ({ scrollTop, scrollHeight, clientHeight: 400 });
+  expect(movedUp(at(590), 600)).toBe(true);
+  expect(movedUp(at(600, 1040), 600)).toBe(false); // the answer grew
+  expect(movedUp(at(560, 960), 600)).toBe(false); // the messages got shorter
 });

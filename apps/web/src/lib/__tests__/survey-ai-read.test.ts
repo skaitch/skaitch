@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildEmpty } from '@skaitch/core/data/starter';
 import { addPhoto, addRectangleRoom, newSurvey } from '@skaitch/core/survey/edit';
 import { reconstructStorey } from '@skaitch/core/survey/reconstruct';
+import { computeMcpModel } from '@skaitch/core/bim/mcpModel';
 import { readMcpModel } from '@skaitch/core/bim/mcpRead';
 import { mcpToolResult } from '@skaitch/core/lib/mcpToolResult';
 import { MCP_READ_TOOLS } from '@skaitch/core/types/bim';
@@ -51,10 +52,27 @@ describe('AI survey read tools (ADR 0017)', () => {
     const out = read('get_survey_photo', { photo_id: 'pw' }, items);
     expect(out.room.name).toBe('Salon');
     expect(out.annotations).toHaveLength(2);
+    // The scale of the picture: the wall seen from inside, from its left corner.
+    expect(out.wall).toMatchObject({ left: { corner: expect.any(String), next_wall_id: expect.any(String) }, right: { corner: expect.any(String), next_wall_id: expect.any(String) }, openings: [] });
+    expect(out.wall.left).not.toEqual(out.wall.right);
+    expect([3, 4]).toContain(out.wall.length_m);
     const mcp = mcpToolResult(out);
     expect(mcp.content.map((c: any) => c.type)).toEqual(['text', 'image']);
     expect(mcp.content[0].text).not.toContain('base64');
     expect(read('get_survey_photo', { photo_id: 'nope' }, items).error).toBeTruthy();
+  });
+
+  it('places units from a wall photo alone, and asks to compare them with it', () => {
+    const { items, storeyId } = project(), storey = items[storeyId] as any, room = storey.survey.level.rooms[0], wall = `${room.id}_w1`;
+    const send = (from: any) => computeMcpModel('propose_room_furniture', { storey_id: storeyId, room_id: room.id, apply: true, furniture: [{ name: 'Tiroirs', surface: wall, catalogue_id: 'cuisine-meuble-tiroirs', x_m: 0.6, y_m: 1.6, w_m: 1.2, h_m: 0.86, depth_m: 0.6 }] }, from, storeyId, []).result as any;
+    const alone = send(items);
+    expect(alone.created).toHaveLength(1);
+    expect(alone).toMatchObject({ compare_with_photos: [{ photo_id: 'pw', wall_id: wall }], note: expect.stringContaining('not filmed') });
+    expect(alone.compare_again_on).toBeUndefined();
+    const capture = { sessions: [{ id: 'cap_1', startedAt: '', images: 3 }] };
+    const filmed = send({ ...items, [storeyId]: { ...storey, survey: { ...storey.survey, level: { ...storey.survey.level, rooms: [{ ...room, capture }] } } } });
+    expect(filmed.compare_again_on).toEqual([`${wall}, depth_m 0.6`]);
+    expect(filmed.compare_with_photos).toHaveLength(1);
   });
 
   it('get_element_properties no longer returns the raw survey or photos', () => {
@@ -66,5 +84,9 @@ describe('AI survey read tools (ADR 0017)', () => {
     const props = read('get_element_properties', { id: wall.id }, items);
     expect(props.survey_reliability).toBeTruthy();
     expect(props.survey_photo_ids).toEqual(['pw']);
+    const room = Object.values(items).find(i => i.type === 'Room')!;
+    const roomProps = read('get_element_properties', { id: room.id }, items);
+    expect(roomProps.survey_photo_ids).toEqual(['pw']);
+    expect(JSON.stringify(roomProps)).not.toContain('base64');
   });
 });

@@ -1,6 +1,6 @@
 import { layoutRooms } from '@skaitch/core/survey/reconstruct';
 import { globalPlan } from '@skaitch/core/survey/globalPlan';
-import { roomLabelPoint, surveyDefaults, technicalPointPlanPosition, technicalPointReady, type SurveyLevel, type SurveyWarning } from '@skaitch/core/survey/surveyFile';
+import { openGroups, roomArea, roomLabelPoint, sideThickness, surveyDefaults, technicalPointPlanPosition, technicalPointReady, type SurveyLevel, type SurveyWarning } from '@skaitch/core/survey/surveyFile';
 import { catalogueLabel } from '@skaitch/core/lib/defaultNames';
 import { disciplineColor, TECHNICAL_CATALOGUE } from '../../data/technicalCatalogue';
 import { renderTechnicalSymbol } from '../../data/technicalSymbols';
@@ -16,6 +16,7 @@ interface Props {
 }
 
 const fmt = (m: number) => m.toFixed(2).replace('.', ',') + ' m';
+const fmtArea = (m2: number) => m2.toFixed(1).replace('.', ',') + ' m²';
 
 /**
  * Read-only plan of a survey level: inner-face polygons with their face length.
@@ -41,7 +42,7 @@ export default function SurveyPlan({ level, warnings = [], width = 260, ceilingH
   const X = (x: number, offset: number) => x + offset + pad;
   const Y = (y: number, minY: number) => vbH - (y - minY + pad);
 
-  return (
+  return (<>
     <svg role="img" aria-label={`Plan relevé ${level.name}`} viewBox={`0 0 ${vbW} ${vbH}`} width={width} height={(width * vbH) / vbW}
       style={{ display: 'block', background: 'var(--panel-2)', borderRadius: 6 }}>
       {placed.map(({ room, offset, minY }) => {
@@ -49,12 +50,18 @@ export default function SurveyPlan({ level, warnings = [], width = 260, ceilingH
         const [cx, cy] = roomLabelPoint(room.polygon);
         return (
           <g key={room.id}>
-            <polygon points={pts} fill="color-mix(in srgb, var(--accent) 10%, transparent)" stroke={anchored.has(room.id) ? 'var(--ink)' : '#df9043'} strokeWidth={0.04}
-              strokeDasharray={room.geometryStatus === 'assumed' ? '0.12 0.08' : undefined} />
+            <polygon points={pts} fill="color-mix(in srgb, var(--accent) 10%, transparent)" stroke="none" />
+            {room.walls.map(wall => {
+              const [a, b] = [room.polygon[wall.from], room.polygon[wall.to]];
+              return <line key={`side-${wall.id}`} data-open-side={wall.open ? wall.id : undefined} x1={X(a[0], offset)} y1={Y(a[1], minY)} x2={X(b[0], offset)} y2={Y(b[1], minY)}
+                stroke={anchored.has(room.id) ? 'var(--ink)' : '#df9043'} strokeWidth={wall.open ? 0.015 : 0.04} strokeLinecap={wall.open ? 'butt' : 'round'}
+                strokeDasharray={wall.open ? '0.06 0.1' : room.geometryStatus === 'assumed' ? '0.12 0.08' : undefined} />;
+            })}
             {room.furniture?.map(f => <g key={f.id} data-survey-furniture={f.id}>
               <SurveyFurnitureFootprint furniture={f} at={[X(f.center[0], offset), Y(f.center[1], minY)]} scale={1} color="var(--c-furniture, var(--ink-2))" lang={lang} />
             </g>)}
             <text x={X(cx, offset)} y={Y(cy, minY)} fontSize={0.32} textAnchor="middle" dominantBaseline="middle" fill="var(--ink)" fontWeight={600}>{room.name}</text>
+            <text x={X(cx, offset)} y={Y(cy, minY) + 0.34} fontSize={0.2} textAnchor="middle" dominantBaseline="middle" fill="var(--ink-2)">{fmtArea(roomArea(room))}</text>
             {room.walls.map(wall => {
               const [x1, y1] = room.polygon[wall.from], [x2, y2] = room.polygon[wall.to];
               const len = Math.hypot(x2 - x1, y2 - y1) || 1;
@@ -69,7 +76,7 @@ export default function SurveyPlan({ level, warnings = [], width = 260, ceilingH
               return (
                 <text key={wall.id} x={tx} y={ty} transform={`rotate(${angle} ${tx} ${ty})`} fontSize={0.24} textAnchor="middle" dominantBaseline="middle"
                   fill={bad ? '#d97706' : 'var(--ink-2)'} fontFamily="var(--font-mono, 'Geist Mono', ui-monospace, monospace)">
-                  <title>{`${wall.id} · ${wall.source}${wall.locked ? ' · verrouillée' : ''} · ép. ${fmt(wall.thickness_m)} (${wall.thicknessStatus === 'measured' ? 'mesurée' : 'estimée'})`}</title>
+                  <title>{`${wall.id} · ${wall.source}${wall.locked ? ' · verrouillée' : ''}${wall.open ? ' · côté ouvert' : ` · ép. ${fmt(sideThickness(wall))} (${wall.thicknessStatus === 'measured' ? 'mesurée' : 'estimée'})`}`}</title>
                   {!wall.locked && wall.source === 'computed' ? '= ' : ''}{fmt(wall.length_m)}{wall.locked ? ' 🔒' : ''}
                 </text>
               );
@@ -114,5 +121,7 @@ export default function SurveyPlan({ level, warnings = [], width = 260, ceilingH
         </g>;
       }))}
     </svg>
-  );
+    {/* Rooms open to each other keep their own area; their total is only shown. */}
+    {openGroups(level).map(g => <div key={g.rooms[0].id} data-open-group style={{ fontSize: 12, color: 'var(--ink-2)', marginTop: 4 }}>{g.rooms.map(r => r.name.trim()).join(' + ')} : {fmtArea(g.area_m2)}</div>)}
+  </>);
 }

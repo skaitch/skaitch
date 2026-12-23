@@ -93,7 +93,8 @@ describe('format migrations', () => {
     expect(survey.levels[0].rooms[0].shape).toBe('rectangle');
     // Re-exported at the current version.
     const again = unzipSync(writeSurveyFile(survey, '0'));
-    expect(JSON.parse(new TextDecoder().decode(again['manifest.json'])).formatVersion).toBe(SURVEY_FORMAT_VERSION);
+    // The oldest version that can hold it, so skAItch versions without room captures still open it.
+    expect(JSON.parse(new TextDecoder().decode(again['manifest.json'])).formatVersion).toBe(9);
   });
 
   it('migrates content saved without a version (app storage) and refuses a newer one', () => {

@@ -706,6 +706,8 @@
   "Stove height": "Hoogte kachel",
   "Flue pipe diameter": "Diameter rookpijp",
   "Columns": "Kolommen",
+  "Open sides": "Open zijden",
+  "Open side of a room: there is no wall here, and nothing to show in 3D.": "Open zijde van een ruimte: hier staat geen muur en er is niets te tonen in 3D.",
   "Chimneys and stoves": "Schoorstenen en kachels",
   "Fire": "Brand",
   "Fire safety": "Brandveiligheid",
@@ -748,5 +750,10 @@
   "Reads images": "Leest afbeeldingen",
   "Edits the project": "Bewerkt het project",
   "BIM assistant": "BIM-assistent",
-  "The model stopped without answering or acting. Try again, or choose another model in the AI settings.": "Het model stopte zonder te antwoorden of iets te doen. Probeer het opnieuw of kies een ander model in de AI-instellingen."
+  "The model stopped without answering or acting. Try again, or choose another model in the AI settings.": "Het model stopte zonder te antwoorden of iets te doen. Probeer het opnieuw of kies een ander model in de AI-instellingen.",
+  "Open side": "Open zijde",
+  "Open side (O)": "Open zijde (O)",
+  "Drag along the side of a room that has no wall.": "Sleep langs de zijde van een ruimte zonder muur.",
+  "No room has a side here. Draw along the outline of a room.": "Geen enkele ruimte heeft hier een zijde. Teken langs de omtrek van een ruimte.",
+  "There is already a wall or an open side here.": "Hier staat al een muur of een open zijde."
 }

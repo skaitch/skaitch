@@ -78,6 +78,11 @@ export default function DesktopSettings(props: SettingsSlotProps) {
       <Toggle checked={ai.mcpAlwaysValidate ?? false} onChange={value => setAi(previous => ({ ...previous, mcpAlwaysValidate: value }))}
         label={fr ? 'Confirmer chaque modification' : 'Confirm every change'}
         hint={fr ? 'Recommandé. Décoché, les modifications s’appliquent sans demander.' : 'Recommended. When off, changes apply without asking.'} />
+      {status?.remote && <Toggle checked={ai.mcpRemoteWrittenValidation === true}
+        onChange={value => setAi(previous => ({ ...previous, mcpRemoteWrittenValidation: value }))}
+        label={fr ? 'Déléguer la validation écrite au client MCP distant' : 'Delegate written approval to remote MCP clients'}
+        hint={fr ? 'Tous les clients ayant l’URL distante pourront confirmer des actions ou suspendre la validation 15 min. Activez uniquement pour des clients de confiance.'
+          : 'Anyone with the remote URL can approve actions or pause confirmations for 15 min. Enable only for trusted clients.'} />}
       <div className="desktop-settings-plugin">
         <div>
           <strong>{fr ? 'Installation dans Codex' : 'Codex setup'}</strong>

@@ -1,3 +1,4 @@
+import { ifcOutOfDate } from '@skaitch/core/lib/ifcDrift';
 import { exportBimwiqIa } from '@skaitch/core/lib/exportBimwiqIa';
 import { setSurveyLanguage } from '@skaitch/core/survey/lang';
 import { Fragment } from 'react';
@@ -360,7 +361,31 @@ function Editor({ platform }: { platform: SkaitchPlatform }) {
     return { ...readViewport(), image_url, mime_type: 'image/jpeg', image_width: image.naturalWidth, image_height: image.naturalHeight };
   };
 
+  // Editor-only override. Never persist it in preferences or cloud MCP settings.
+  const defaultValidation = ai.mcpAlwaysValidate ?? false;
+  const [temporaryValidation, setTemporaryValidation] = useState<{
+    project: string; account: typeof uid; enabled: boolean; until: number;
+  } | null>(null);
+  const validationOverride = temporaryValidation && screen === 'editor' &&
+    temporaryValidation.project === activeProjectId && temporaryValidation.account === uid &&
+    temporaryValidation.enabled !== defaultValidation && temporaryValidation.until > Date.now()
+    ? temporaryValidation : undefined;
+  useEffect(() => {
+    if (!temporaryValidation) return;
+    if (!validationOverride) { setTemporaryValidation(null); return; }
+    const timer = window.setTimeout(() => setTemporaryValidation(null), validationOverride.until - Date.now());
+    return () => window.clearTimeout(timer);
+  }, [temporaryValidation, validationOverride]);
+  const toggleValidation = () => {
+    if (!activeProjectId) return;
+    setTemporaryValidation(validationOverride ? null : {
+      project: activeProjectId, account: uid, enabled: !defaultValidation, until: Date.now() + 15 * 60_000,
+    });
+  };
+  const validationEnabled = validationOverride?.enabled ?? defaultValidation;
+
   const { connected: mcpConnected, pending: mcpPending, renderConfirmDialog, execute: mcpExecute } = platform.useAssistant({
+    validationOverride, toggleValidation,
     accountId: uid,
     activeProjectId,
     items,
@@ -426,19 +451,21 @@ function Editor({ platform }: { platform: SkaitchPlatform }) {
     setImportProgress({ phase: 'Correction IFC sur le serveur…', pct: 10 });
     try {
       const corrected = await fixRoundTripProblems(items);
-      const verifyText = liveIfcBuffer
-        ? await patchIFC(corrected, liveIfcBuffer)
+      // The file it came from is the reference, not the 3D view's copy, which already holds these
+      // changes. A project without a file keeps none: its IFC is generated whole every time.
+      const verifyText = rawIfcBuffer
+        ? await patchIFC(corrected, rawIfcBuffer)
         : await exportIFC(corrected);
       const result = await checkRoundTrip(corrected, verifyText);
       const bytes = new TextEncoder().encode(verifyText);
       const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
       if (activeProjectId) {
         await saveProject(activeProjectId, corrected);
-        await saveIfcBuffer(activeProjectId, buffer);
+        if (rawIfcBuffer) await saveIfcBuffer(activeProjectId, buffer);
       }
       replaceItems(corrected);
       persistUi({ camera3d: null });
-      setRawIfcBuffer(buffer);
+      if (rawIfcBuffer) setRawIfcBuffer(buffer);
       setLiveIfcBuffer(buffer);
       setRtToast({
         ok: result.ok, canFix: true,
@@ -449,7 +476,7 @@ function Editor({ platform }: { platform: SkaitchPlatform }) {
       setTimeout(() => setRtToast(null), 8000);
     } catch (error) { alert(String(error)); }
     finally { setImportProgress(null); }
-  }, [items, replaceItems, lang, liveIfcBuffer, persistUi, activeProjectId, saveProject]);
+  }, [items, replaceItems, lang, rawIfcBuffer, persistUi, activeProjectId, saveProject]);
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Tracks the rawIfcBuffer reference we've already dispatched patchIFC for.
   // When rawIfcBuffer is new, patchIFC runs immediately so Canvas3D receives exactly
@@ -490,8 +517,8 @@ function Editor({ platform }: { platform: SkaitchPlatform }) {
       else syncTimerRef.current = setTimeout(generate, 1500);
       return () => { cancelled = true; if (syncTimerRef.current) clearTimeout(syncTimerRef.current); };
     }
-    const hasEdits = Object.values(items).some((item: any) => item.geom?._edited === true);
-    if (newBuffer && !hasEdits) {
+    // On opening, the stored file is shown as is only if the model has not moved on since.
+    if (newBuffer && !ifcOutOfDate(items, new TextDecoder().decode(rawIfcBuffer))) {
       setLiveIfcBuffer(rawIfcBuffer);
       return;
     }
@@ -504,6 +531,7 @@ function Editor({ platform }: { platform: SkaitchPlatform }) {
       } catch (error) {
         if (cancelled) return;
         console.error('[ifc-sync]', error);
+        if (newBuffer) setLiveIfcBuffer(rawIfcBuffer);
         setRtToast({ ok: false, msg: String(error) });
       }
     };
@@ -724,6 +752,7 @@ function Editor({ platform }: { platform: SkaitchPlatform }) {
       else if (e.key === 'p' || e.key === 'P') setTool('Column');
       else if (e.key === 'h' || e.key === 'H') setTool('Chimney');
       else if (e.key === 'l' || e.key === 'L') setTool('Measure');
+      else if (e.key === 'o' || e.key === 'O') setTool('VirtualElement');
       else if (e.key === 'c' || e.key === 'C') setTool('Dimension');
       else if (e.key === 'j' || e.key === 'J') setTool('Marker');
       else if (e.key === 'g' || e.key === 'G') setTweak('showGrid', !tweaks.showGrid);
@@ -879,6 +908,7 @@ function Editor({ platform }: { platform: SkaitchPlatform }) {
     projectName={activeProject?.name ?? proj?.name ?? ''} lang={lang}
     onHome={handleGoHome} undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo}
     onAssistant={() => setChatOpen(!chatOpen)} assistantOpen={chatOpen}
+    validation={{ enabled: validationEnabled, until: validationOverride?.until, toggle: toggleValidation }}
     actions={<ProjectActions lang={lang} onImport={handleImportIFC} onImportSkaitch={handleImportSkaitch} onSync={syncIfc} onVerify={verifyIfc} onExport={exportProject} />}
     context={isMobile && <label className="header-storey"><span>{t('storey')}</span>
       <select value={focusStorey} onChange={e => setFocusStorey(e.target.value)}>
@@ -1029,6 +1059,10 @@ function Editor({ platform }: { platform: SkaitchPlatform }) {
             <span className="key">{TYPE_KEYS[typ]}</span>
           </button>
         ))}
+        <button className={`tool${tool === 'VirtualElement' ? ' active' : ''}`} data-tip={makeT(lang)("Open side (O)")} onClick={() => setTool('VirtualElement')}>
+          <svg width="16" height="16" viewBox="0 0 20 20"><path d="M4 3v14M16 3v14" stroke="currentColor" strokeWidth="1.6" fill="none" /><path d="M4 10h12" stroke="currentColor" strokeWidth="1.4" strokeDasharray="2.4 2.4" fill="none" /></svg>
+          <span className="key">O</span>
+        </button>
         <div className="divider" />
         <button className={`tool${tool === 'Dimension' ? ' active' : ''}`} data-tip={makeT(lang)("Dimension (C)")} onClick={() => setTool('Dimension')}>
           <svg width="16" height="16" viewBox="0 0 20 20"><path d="M4 14l3 3-9 9H5v-3z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
@@ -1317,6 +1351,7 @@ function Editor({ platform }: { platform: SkaitchPlatform }) {
           fullCatalogue={fullCatalogue}
           replaceItems={replaceItems}
           surveyInbox={platform.surveyInbox}
+          projectId={activeProjectId}
         />
       )}
 

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { trackpadView } from '@skaitch/ui/lib/view2d';
+import { mainCluster, trackpadView } from '@skaitch/ui/lib/view2d';
 
 it('zooms smoothly at the trackpad pinch centre in both directions', () => {
   const initial = { scale: 40, ox: 70, oy: 30 };
@@ -29,4 +29,14 @@ it('keeps two-finger scrolling and clamps zoom without moving its anchor', () =>
   expect(trackpadView(view, 100, 100, 0, 0, true)).toBe(view);
   expect(trackpadView(view, 100, 100, 0, -10000, true).scale).toBe(200);
   expect(trackpadView(view, 100, 100, 0, 10000, true).scale).toBe(.5);
+});
+
+it('finds the main group of elements, leaving out strays far away', () => {
+  const house: [number, number][][] = [[[0, 0], [8, 0]], [[8, 0], [8, 11]], [[0, 11], [0, 0]]];
+  const strays: [number, number][][] = [[[90, 90], [91, 90]], [[90, 90], [91, 90]]];
+  expect(mainCluster([...strays, ...house])).toHaveLength(6);
+  expect(mainCluster([...strays, ...house]).every(([x, y]) => x <= 8 && y <= 11)).toBe(true);
+  // Elements linked step by step stay one group, in any order.
+  expect(mainCluster([[[0, 0]], [[36, 0]], [[18, 0]]])).toHaveLength(3);
+  expect(mainCluster([[]])).toEqual([]);
 });

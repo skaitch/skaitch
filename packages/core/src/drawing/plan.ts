@@ -26,7 +26,7 @@ export type Primitive =
       /** Baseline shift in paper mm, in the text's own frame (positive = up on the page). */
       shift?: number };
 
-export type Layer = 'room' | 'stair' | 'wall' | 'opening' | 'dimension' | 'label' | 'cut' | 'level' | 'beyond';
+export type Layer = 'room' | 'stair' | 'wall' | 'opening' | 'virtual' | 'dimension' | 'label' | 'cut' | 'level' | 'beyond';
 
 export interface Bounds { minX: number; minY: number; maxX: number; maxY: number }
 
@@ -211,6 +211,15 @@ export function renderPlan(items: ItemsMap, storeyId: string, options: PlanOptio
         out.push({ kind: 'polyline', id: it.id, layer: 'wall', points: [points[0], points[2 * q % n]], pen: pens.swing });
         out.push({ kind: 'polyline', id: it.id, layer: 'wall', points: [points[q], points[3 * q % n]], pen: pens.swing });
       }
+    }
+  }
+
+  // Open sides: a fine dashed line, the usual sign for a limit without a wall.
+  if (show('VirtualElement')) {
+    for (const it of onStorey) {
+      if (it.type !== 'VirtualElement' || !finite(it.geom.x1, it.geom.y1, it.geom.x2, it.geom.y2)) continue;
+      const { x1, y1, x2, y2 } = it.geom;
+      out.push({ kind: 'polyline', id: it.id, layer: 'virtual', points: [[x1, y1], [x2, y2]], pen: { ...pens.swing, dash: [2, 1.2] } });
     }
   }
 

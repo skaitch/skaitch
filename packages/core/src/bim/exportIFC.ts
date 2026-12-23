@@ -16,6 +16,8 @@ import type {
 } from '../types/ifc.js';
 import { patchIFC } from './patchIFC.js';
 import { annotationAnchor, annotationObjectType, annotationPayload, isAnnotation } from './annotationIfc.js';
+import { boundarySurface, isVirtualElement, OPEN_SIDE_OBJECT_TYPE, virtualBoundary, virtualElementShape, elementBoundary } from './virtualElementIfc.js';
+import { elementBoundaries } from '../lib/roomEdges.js';
 import { guid } from '../data/starter.js';
 import { findWallJunctions, wallBodyLimits } from '../lib/wallContinuity.js';
 import { buildRoof, roofFaces, roofPredefinedType } from '../lib/roofGeometry.js';
@@ -699,6 +701,7 @@ export function exportIFC(items: ItemsMap): string {
   };
 
   // ── Doors ─────────────────────────────────────────────────────────────────
+  const openingNMap: Record<string, number> = {};
   const doorNs: number[] = [];
   const doorByStorey: Record<string, number[]> = {};
   for (const door of doors) {
@@ -737,6 +740,7 @@ export function exportIFC(items: ItemsMap): string {
     writeSurveyPset(out, items, door, nD);
     quantities(door, nD);
     doorNs.push(nD);
+    openingNMap[door.id] = nD;
     (doorByStorey[door.parentId!] ??= []).push(nD);
   }
 
@@ -767,6 +771,7 @@ export function exportIFC(items: ItemsMap): string {
     writeSurveyPset(out, items, win, nWin);
     quantities(win, nWin);
     winNs.push(nWin);
+    openingNMap[win.id] = nWin;
     (winByStorey[win.parentId!] ??= []).push(nWin);
   }
 
@@ -774,9 +779,9 @@ export function exportIFC(items: ItemsMap): string {
   const furNs: number[] = [];
   const furByStorey: Record<string, number[]> = {};
   for (const fur of furniture) {
-    const { x, y, w, d, h, rotation = 0 } = fur.geom;
+    const { x, y, w, d, h, rotation = 0, elevation = 0 } = fur.geom;
     const styPlacN = storeyPlacNMap[fur.parentId!] ?? defaultStoreyPlacN;
-    const nFPlac   = writeLocalPlacement(out, styPlacN, x + w / 2, y + d / 2, 0, rotation);
+    const nFPlac   = writeLocalPlacement(out, styPlacN, x + w / 2, y + d / 2, elevation, rotation);
     // Same geometry as the editor's 3D view; empty models (unknown data) fall back to a box.
     const model = buildFurnitureModel(fur);
     let meshCount = 0; model.traverse(o => { if ((o as THREE.Mesh).isMesh) meshCount++; });
@@ -820,6 +825,30 @@ export function exportIFC(items: ItemsMap): string {
     else writePset(out, item.GlobalId, element, 'Pset_ChimneyCommon', { Reference: ({ fireplace: 'Fireplace', stove: 'Stove', flue: 'Flue' } as const)[item.kind] });
     if (item.Material) writePset(out, item.GlobalId, element, 'Pset_skAItch', { Material: item.Material });
     (structuralByStorey[item.parentId!] ??= []).push(element);
+  }
+
+  // ── Open sides (IfcVirtualElement) and the spaces they bound ─────────────
+  const virtualByStorey: Record<string, number[]> = {};
+  const emit = (text: string) => { const n = next(); out.push({ n, text }); return n; };
+  for (const item of vals) {
+    if (!isVirtualElement(item)) continue;
+    const { x1, y1, x2, y2 } = item.geom;
+    const placement = writeLocalPlacement(out, storeyPlacNMap[item.parentId!] ?? defaultStoreyPlacN, x1, y1, 0, Math.atan2(y2 - y1, x2 - x1));
+    const shape = virtualElementShape(emit, item.geom, { plan: nCtx, body: nCtx });
+    const element = emit(`IFCVIRTUALELEMENT(${S(item.GlobalId)},$,${S(item.Name || item.name)},$,${S(OPEN_SIDE_OBJECT_TYPE)},${REF(placement)},${REF(shape)},$)`);
+    writeSurveyPset(out, items, item, element);
+    for (const spaceId of item.boundedSpaces) {
+      const space = items[spaceId];
+      if (space?.type !== 'Room' || !spaceNMap[spaceId]) continue;
+      emit(virtualBoundary(item, spaceId, spaceNMap[spaceId], element, boundarySurface(emit, item.geom, space.geom.polygon[0] ?? [0, 0])));
+    }
+    (virtualByStorey[item.parentId!] ??= []).push(element);
+  }
+
+  // ── Walls, doors, windows and the spaces they bound ──────────────────────────────────────
+  for (const boundary of elementBoundaries(items)) {
+    const space = spaceNMap[boundary.room.id], element = wallNMap[boundary.element.id] ?? openingNMap[boundary.element.id];
+    if (space && element) emit(elementBoundary(boundary, space, element, boundarySurface(emit, boundary.geom, boundary.room.geom.polygon[0])));
   }
 
   // ── Annotations: dimensions, markers, saved sections ─────────────────────
@@ -948,6 +977,7 @@ export function exportIFC(items: ItemsMap): string {
       ...(technicalByStorey[styId] ?? []),
       ...(structuralByStorey[styId] ?? []),
       ...(shellByStorey[styId] ?? []),
+      ...(virtualByStorey[styId] ?? []),
       ...(annotationByStorey[styId] ?? []),
     ];
     relContained(`Rel_Sty_El_${styId.slice(-8).padStart(8, '0')}`, styN, contained);

@@ -1,5 +1,5 @@
 import type { MeasureSource, SurveyLevel, SurveyOpening, SurveyRoom, SurveyWall } from './surveyFile.js';
-import { linkedFaces } from './surveyFile.js';
+import { linkedFaces, thicknessKnown } from './surveyFile.js';
 import { placeRooms } from './placement.js';
 
 /**
@@ -26,7 +26,7 @@ export function levelReliability(level: SurveyLevel): LevelReliability {
     [r.id, r.geometryStatus === 'assumed' || placement.rooms.get(r.id)?.status === 'assumed']));
 
   const thicknessMeasured = (wall: SurveyWall) =>
-    wall.thicknessStatus === 'measured' || linkedFaces(level, wall).some(l => l.wall.thicknessStatus === 'measured');
+    thicknessKnown(wall) || linkedFaces(level, wall).some(l => thicknessKnown(l.wall));
 
   const wall = (roomId: string, wallId: string): StoredReliability => {
     if (assumedRoom.get(roomId)) return 'assumed';

@@ -1,6 +1,6 @@
-import { selectedWallBounds } from '@skaitch/ui/lib/storeyPlacement';
+import { selectedWallBounds, storeyFitBounds, storeyCameraOffset } from '@skaitch/ui/lib/storeyPlacement';
 import { expect, it } from 'vitest';
-import { Mesh, BoxGeometry, MeshBasicMaterial, Vector3 } from 'three';
+import { Box3, Group, Mesh, BoxGeometry, MeshBasicMaterial, Vector3 } from 'three';
 import { createStoreyGroup, isItemInStoreyScope } from '@skaitch/ui/lib/storeyPlacement';
 import type { ItemsMap } from '@skaitch/core/types/ifc';
 
@@ -42,4 +42,41 @@ it('frames an unsaved MCP wall using its geometry and storey elevation', () => {
   expect(box.min.toArray()).toEqual([49.9, 9, -50.1]);
   expect(box.max.toArray()).toEqual([54.1, 11.8, -49.9]);
   expect(selectedWallBounds(model, ['missing', 'floor']).isEmpty()).toBe(true);
+});
+
+it('frames the selected floor in Mons despite remote walls, furniture and the background image', () => {
+  const model: any = {
+    floor: { type: 'Storey' },
+    room: { type: 'Room', parentId: 'floor', geom: { polygon: [[0,0],[8.2,0],[8.2,11.14],[0,11.14]] } },
+  };
+  const scene = new Group(), manual = new Group();
+  manual.name = 'manual-items';
+  scene.add(manual);
+  const add = (id: string, x: number, y: number, w: number, d: number, parentId = 'floor') => {
+    if (!model[id]) model[id] = { type: 'Wall', parentId };
+    const mesh = new Mesh(new BoxGeometry(w, 2.8, d));
+    mesh.userData.itemId = id;
+    mesh.position.set(x, 1.4, -y);
+    manual.add(mesh);
+    return mesh;
+  };
+  add('floor', 0, 0, 200, 200);
+  add('room', 4.1, 5.57, 8.2, 11.14);
+  add('other', 15, 5, 1, 1, 'upstairs');
+  add('hidden', 12, 4, 1, 1).visible = false;
+  add('furniture', 26.192, 60.438, 0.65, 0.6);
+  for (let i = 0; i < 3; i++) add('wall' + i, 90.5, 90, 1, .2);
+  const box = storeyFitBounds(model, ['floor'], scene);
+  expect(box.getCenter(new Vector3()).toArray()).toEqual([4.1, 1.4, -5.57]);
+  expect(storeyCameraOffset(box, 50, 1.4)).toBeCloseTo(11.5, 0);
+  expect(storeyCameraOffset(box, 50, .5)).toBeGreaterThan(storeyCameraOffset(box, 50, 1.4));
+  expect(storeyFitBounds(model, ['wall0'], scene).isEmpty()).toBe(true);
+  expect(storeyFitBounds(model, [], scene).isEmpty()).toBe(true);
+});
+
+it('keeps separated IFC fragments on a storey without surveyed rooms', () => {
+  const boxes = [0, 90].map(x => new Box3(new Vector3(x, 3, 0), new Vector3(x + 1, 6, 1)));
+  const box = storeyFitBounds(items, ['first'], new Group(), boxes);
+  expect(box.min.toArray()).toEqual([0, 3, 0]);
+  expect(box.max.toArray()).toEqual([91, 6, 1]);
 });

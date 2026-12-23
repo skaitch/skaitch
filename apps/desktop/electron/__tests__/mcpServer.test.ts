@@ -135,3 +135,23 @@ it('requires the local secret token from processes on this machine', async () =>
     await local.close();
   }
 });
+
+it('routes written confirmation only via the authenticated tunnel', async () => {
+  const callRenderer = vi.fn(async () => ({ success: true }));
+  const remote = await startMcpServer({ port: 0, version: 'test', listProjects: async () => [], callRenderer,
+    remote: { host: 'tunnel.example', token: 'secret' } });
+  try {
+    const args = { action: 'status', project_id: 'p' };
+    const local = await client.callTool({ name: 'remote_validation', arguments: args });
+    expect(local.isError).toBe(true);
+    const status = await new Promise<number | undefined>((resolve, reject) => {
+      const req = request({ host: '127.0.0.1', port: remote.port, path: '/mcp/secret', method: 'POST',
+        headers: { Host: 'tunnel.example', 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' } },
+        res => { res.resume(); resolve(res.statusCode); });
+      req.on('error', reject);
+      req.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'remote_validation', arguments: args } }));
+    });
+    expect(status).toBe(200);
+    expect(callRenderer).toHaveBeenCalledWith('remote_validation', args, true);
+  } finally { await remote.close(); }
+});

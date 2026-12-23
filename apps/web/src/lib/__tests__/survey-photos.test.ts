@@ -116,7 +116,7 @@ describe('photo cotes', () => {
 import { reconstructStorey, photosForElement } from '@skaitch/core/survey/reconstruct';
 import { addAdjacentRoom, addOpening, setWallLength } from '@skaitch/core/survey/edit';
 describe('photos from BIM elements', () => {
-  it('a reconstructed wall shows the photos of both its faces, a space its floor and ceiling, after re-reconstruction too', () => {
+  it('a reconstructed wall shows the photos of both its faces, a space all its own photos, after re-reconstruction too', () => {
     let s = newSurvey('M', now);
     const a = addRectangleRoom(s, s.levels[0].id, 'Salon', 0, 0, 4, 3, now);
     s = setWallLength(a.survey, a.roomId, `${a.roomId}_w1`, 4, 'laser', now);
@@ -134,6 +134,7 @@ describe('photos from BIM elements', () => {
     expect(photosForElement(out, wall.id).map(p => [p.id, p.roomName])).toEqual([['pa', 'Salon'], ['pb', 'Entrée']]);
     const salon = find(i => i.type === 'Room' && i.name === 'Salon');
     expect(photosForElement(out, salon.id).map(p => p.surface)).toEqual(['ceiling']);
+    expect(photosForElement(out, salon.id, 'roomGallery').map(p => p.id).sort()).toEqual(['pa', 'pc']);
     out = reconstructStorey(out, storey.id).items;
     expect(photosForElement(out, wall.id)).toHaveLength(2);
     expect(photosForElement(out, find(i => i.type === 'Door').id)).toEqual([]);

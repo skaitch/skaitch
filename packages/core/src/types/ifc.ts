@@ -27,6 +27,8 @@ export interface IfcProjectEntity extends IfcEntityBase {
   siteElevation?: number;
   /** Site postal address */
   siteAddress?: string;
+  /** GlobalIds of the IfcVirtualElements read from the file: any other one in it is left untouched when saving. */
+  readVirtualElements?: string[];
 }
 
 export interface IfcBuildingEntity extends IfcEntityBase {
@@ -65,6 +67,10 @@ export interface IfcStoreyEntity extends IfcEntityBase {
   grossArea: number;
   /** Relevé associated with this storey (fichier relevé import, ADR 0006). */
   survey?: import('../survey/surveyFile.js').StoreySurvey;
+  /** Finishes of the surveyed faces, floors and ceilings (ADR 0024): accepted by the user, or proposed by the AI. */
+  finishes?: import('../survey/finishes.js').SurfaceFinish[];
+  /** Furniture the AI saw in a filmed room, waiting for the user. */
+  furnitureProposals?: import('../survey/roomFurniture.js').FurnitureProposal[];
 }
 
 export interface IfcSpaceEntity extends IfcEntityBase {
@@ -177,6 +183,9 @@ export interface IfcWindowEntity extends IfcEntityBase {
   uValue?: number;
 }
 
+export const FURNITURE_HANDLES = ['none', 'bar', 'knob'] as const;
+export type FurnitureHandle = typeof FURNITURE_HANDLES[number];
+
 export interface FurnitureGeom {
   x: number;
   y: number;
@@ -184,6 +193,12 @@ export interface FurnitureGeom {
   d: number;
   h: number;
   rotation: number;
+  /** Underside above the storey's floor, for wall cabinets and hoods; on the floor when absent. */
+  elevation?: number;
+  /** Handles of a kitchen unit; as its model draws them when absent. */
+  handle?: FurnitureHandle;
+  /** #rrggbb */
+  handleColor?: string;
   footprint?: [number, number][];
   _placementWorld?: [number, number];
 }
@@ -291,6 +306,18 @@ export type ChimneyKind = 'flue' | 'fireplace' | 'stove';
 export interface ChimneyGeom { x: number; y: number; rotation: number; w: number; d: number; h: number; flueW: number; flueD: number; hearthH: number }
 export interface IfcChimneyEntity extends IfcEntityBase { type: 'Chimney'; ifcType: 'IfcChimney'; kind: ChimneyKind; geom: ChimneyGeom; Material?: string }
 
+/**
+ * Open side of one or two rooms (ADR 0026): a boundary without matter, such as between a kitchen
+ * and the living room it opens onto. No thickness, material or quantity.
+ */
+export interface IfcVirtualElementEntity extends IfcEntityBase {
+  type: 'VirtualElement';
+  ifcType: 'IfcVirtualElement';
+  geom: { x1: number; y1: number; x2: number; y2: number; height: number; _edited?: boolean };
+  /** Ids of the rooms it bounds: one IfcRelSpaceBoundary each. */
+  boundedSpaces: string[];
+}
+
 export interface IfcStairEntity extends IfcEntityBase { type: 'Stair'; ifcType: 'IfcStair'; geom: import('../lib/stairGeometry.js').StairGeom; }
 
 export type IfcEntity =
@@ -311,13 +338,14 @@ export type IfcEntity =
   | IfcTechnicalEntity
   | IfcColumnEntity
   | IfcChimneyEntity
+  | IfcVirtualElementEntity
   | IfcRelAggregatesEntity
   | IfcRelContainedEntity
   | import('../drawing/sheet.js').SheetEntity;
 
 export type ItemsMap = Record<string, IfcEntity>;
 
-export type ToolType = 'select' | 'Wall' | 'Door' | 'Window' | 'Room' | 'Slab' | 'Roof' | 'Stair' | 'Furniture' | 'Technical' | 'Column' | 'Chimney' | 'calibrate' | 'placePlanPoint' | 'alignPlan' | 'Measure' | 'Dimension' | 'Marker' | 'Section';
+export type ToolType = 'select' | 'Wall' | 'Door' | 'Window' | 'Room' | 'Slab' | 'Roof' | 'Stair' | 'Furniture' | 'Technical' | 'Column' | 'Chimney' | 'calibrate' | 'placePlanPoint' | 'alignPlan' | 'Measure' | 'Dimension' | 'Marker' | 'Section' | 'VirtualElement';
 export type ViewType = '2d' | '3d' | 'section' | 'sheets';
 export type LangType = (typeof import('../data/i18n.js').LANGUAGES)[number]['code'];
 
@@ -344,6 +372,7 @@ export interface AiConfig {
   baseUrls?: Record<string, string>; // Base URLs per provider
   mcpEnabled?: boolean;
   mcpAlwaysValidate?: boolean;
+  mcpRemoteWrittenValidation?: boolean;
   useCorsProxy?: boolean;
   visualizerProvider?: string;
   visualizerModel?: string;

@@ -649,6 +649,8 @@
   "Stove height": "Hauteur du poêle",
   "Flue pipe diameter": "Diamètre du conduit",
   "Columns": "Poteaux",
+  "Open sides": "Côtés ouverts",
+  "Open side of a room: there is no wall here, and nothing to show in 3D.": "Côté ouvert d’une pièce : il n’y a pas de mur ici, et rien à afficher en 3D.",
   "Chimneys and stoves": "Cheminées et poêles",
   "Project limit reached ({limit} projects during the beta, archived included). Delete a project to create a new one.": "Limite atteinte ({limit} projets pendant la bêta, archivés compris). Supprimez un projet pour en créer un nouveau.",
   "Active projects": "Actifs",
@@ -677,5 +679,10 @@
   "Reads images": "Lit les images",
   "Edits the project": "Modifie le projet",
   "BIM assistant": "Assistant BIM",
-  "The model stopped without answering or acting. Try again, or choose another model in the AI settings.": "Le modèle s’est arrêté sans répondre ni agir. Réessayez, ou choisissez un autre modèle dans les réglages IA."
+  "The model stopped without answering or acting. Try again, or choose another model in the AI settings.": "Le modèle s’est arrêté sans répondre ni agir. Réessayez, ou choisissez un autre modèle dans les réglages IA.",
+  "Open side": "Côté ouvert",
+  "Open side (O)": "Côté ouvert (O)",
+  "Drag along the side of a room that has no wall.": "Glissez le long du côté d’une pièce qui n’a pas de mur.",
+  "No room has a side here. Draw along the outline of a room.": "Aucune pièce n’a de côté ici. Tracez le long du contour d’une pièce.",
+  "There is already a wall or an open side here.": "Il y a déjà un mur ou un côté ouvert ici."
 }

@@ -2,7 +2,7 @@ import { sectionGeom, sectionPlane } from './freeSection.js';
 import { ROOF_TYPES, buildRoof, roofPredefinedType } from './roofGeometry.js';
 import { validateStair } from './stairGeometry.js';
 import { markGeomEdit } from './geomEdit.js';
-import { TECHNICAL_DISCIPLINES, type IfcEntity } from '../types/ifc.js';
+import { FURNITURE_HANDLES, TECHNICAL_DISCIPLINES, type IfcEntity } from '../types/ifc.js';
 
 const fields: Record<string, string[]> = {
   Project: ['description', 'longName', 'phase', 'northAngle', 'lat', 'lon', 'siteElevation', 'siteAddress'],
@@ -13,14 +13,14 @@ const fields: Record<string, string[]> = {
   Wall: ['description', 'Material', 'FireRating', 'ThermalTransmittance'],
   Door: ['description', 'Material', 'FireRating'], Window: ['description', 'Material', 'ThermalTransmittance'],
   Technical: ['description', 'category', 'model', 'discipline', 'circuitRef', 'amperage', 'fluidType', 'diameter', 'hvacType'],
-  Opening: ['description'], Stair: ['description'], Section: ['description'],
+  Opening: ['description'], Stair: ['description'], Section: ['description'], VirtualElement: ['description'],
 };
 const geometry: Record<string, string[]> = {
   Stair: ['x','y','rotation','width','going','form','targetId','count','turn','landing','radius','railLeft','railRight','railHeight','railStyle','landingLength','opening','flightLengths','flightSteps','winderSteps','landings','turnRadius','startWinders'],
   Section: ['x1','y1','x2','y2','origin','normal','depth'],
   Storey: ['level', 'elevation', 'thickness'], Room: ['polygon', 'height'], Slab: ['polygon', 'thickness'],
   Roof: ['polygon', 'thickness', 'elevation', 'roofType', 'pitch', 'overhang', 'ridgeSwap', 'edges'],
-  Furniture: ['x', 'y', 'w', 'd', 'h', 'rotation'], GenericElement: ['x', 'y', 'w', 'd', 'h', 'rotation'],
+  Furniture: ['x', 'y', 'w', 'd', 'h', 'rotation', 'handle', 'handleColor', 'furnitureColor'], GenericElement: ['x', 'y', 'w', 'd', 'h', 'rotation'],
   Marker: ['x', 'y'], Dimension: ['x1', 'y1', 'x2', 'y2'], Technical: ['x', 'y', 'rotation', 'mountHeight'],
 };
 const numeric = new Set(['northAngle', 'lat', 'lon', 'siteElevation', 'grossArea', 'occupancy', 'ThermalTransmittance', 'diameter']);
@@ -60,6 +60,10 @@ export function buildElementPatch(item: IfcEntity, properties: unknown, geom: un
         if (!Array.isArray(value) || value.length !== 3 || !value.every(n => typeof n === 'number' && Number.isFinite(n))) throw new Error(`${key} must contain three finite numbers.`);
       } else if (item.type === 'Roof' && key === 'roofType') {
         if (!ROOF_TYPES.includes(value as any)) throw new Error('Invalid roofType.');
+      } else if (item.type === 'Furniture' && key === 'handle') {
+        if (!FURNITURE_HANDLES.some(kind => kind === value)) throw new Error('handle must be none, bar or knob.');
+      } else if (item.type === 'Furniture' && (key === 'handleColor' || key === 'furnitureColor')) {
+        if (typeof value !== 'string' || !/^#[0-9a-f]{6}$/i.test(value)) throw new Error(`${key} must be #rrggbb.`);
       } else if (item.type === 'Roof' && key === 'ridgeSwap') {
         if (typeof value !== 'boolean') throw new Error('ridgeSwap must be boolean.');
       } else if (item.type === 'Roof' && key === 'edges') {

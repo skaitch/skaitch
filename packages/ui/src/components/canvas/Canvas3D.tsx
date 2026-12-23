@@ -1,5 +1,5 @@
 import SunControl, { projectSun, type SunTime } from './SunControl';
-import { detailedFurniture, loadFurnitureLibrary, type FurnitureLibrary } from './detailedFurniture';
+import { detailedFurniture, furnitureSource as furnitureSourceOf, loadFurnitureLibrary, type FurnitureLibrary } from './detailedFurniture';
 import { dressInterior, realisticLight } from './realisticView';
 import WalkMode from './WalkMode';
 import type { IfcWallEntity } from '@skaitch/core/types/ifc';
@@ -7,7 +7,7 @@ import { wallBodyLimits } from '@skaitch/core/lib/wallContinuity';
 import { captureCanvas, nextFrame, type ViewportRef } from '../../lib/viewport';
 import ifcWasmUrl from '../../lib/ifcWasmUrl';
 import FreeSection, { type SectionContext } from './FreeSection';
-import { selectedWallBounds, createStoreyGroup, isItemInStoreyScope } from '../../lib/storeyPlacement';
+import { storeyCameraOffset, storeyFitBounds, selectedWallBounds, createStoreyGroup, isItemInStoreyScope } from '../../lib/storeyPlacement';
 import { buildStair, slabOpenings } from '@skaitch/core/lib/stairGeometry';
 import { highlightMaterial } from '../../lib/highlightMaterial';
 import { wallRoofProfile } from '@skaitch/core/lib/wallRoof';
@@ -557,6 +557,7 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
           Door:      ['IFCDOOR', 'IFCDOORSTANDARDCASE'],
           Window:    ['IFCWINDOW', 'IFCWINDOWSTANDARDCASE', 'IFCCURTAINWALL', 'IFCPLATE', 'IFCMEMBER'],
           Room:      ['IFCSPACE'],
+          VirtualElement: ['IFCVIRTUALELEMENT'],
           Slab:      ['IFCSLAB', 'IFCFOOTING'],
           Roof:      ['IFCROOF'],
           Ceiling:   ['IFCCOVERING'],
@@ -566,7 +567,7 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
         const hider = hiderRef.current;
         if (hider) {
           for (const [type, ifcNames] of Object.entries(TYPE_TO_IFC)) {
-            const visible = type === 'Room' ? false : !hiddenTypes?.has(type);
+            const visible = type === 'Room' || type === 'VirtualElement' ? false : !hiddenTypes?.has(type);
             const existing = ifcNames.filter(name => classifier.list.get('Categories')?.has(name));
             if (existing.length === 0) continue;
             try {
@@ -592,7 +593,7 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
       modelIdRef.current = model.modelId;
       pickerRef.current = components.get(OBC.FastModelPickers).get(world);
       // ── Camera positioning ──────────────────────────────────────────────
-      const fitToBox = (box: THREE.Box3, animated = true) => {
+      const fitToBox = (box: THREE.Box3, animated = true, storeyFit = false) => {
         if (!isUsableBox(box)) return;
         const center = new THREE.Vector3();
         const size = new THREE.Vector3();
@@ -603,8 +604,8 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
         // actual distance is sqrt(2.5625) ≈ 1.6 × dist. Using maxDim * 0.9 puts
         // the camera ~1.4 × maxDim away — close enough to see interior detail
         // (furniture, mullions) without clipping into the model.
-        const dist = maxDim * 0.9;
         const cam = world.camera.three as THREE.PerspectiveCamera;
+        const dist = storeyFit ? storeyCameraOffset(box, cam.getEffectiveFOV(), cam.aspect) : maxDim * 0.9;
         cam.near = Math.max(0.01, dist / 1000);
         cam.far = dist * 100;
         cam.updateProjectionMatrix();
@@ -621,6 +622,18 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
       };
 
       const fitToModel = async () => {
+        const floor = selectionRef.current.length === 1 ? itemsRef.current[selectionRef.current[0]] : undefined;
+        if (floor?.type === 'Storey') {
+          await visibilityReady.current;
+          const visible = new Set(await model.getItemsByVisibility(true));
+          const ids = Object.values(itemsRef.current)
+            .filter(item => item.parentId === floor.id)
+            .map(item => (item as any).expressID ?? Number(item.id.split('_').pop()))
+            .filter(id => visible.has(id));
+          const boxes = ids.length ? await fragments.getBBoxes({ [model.modelId]: new Set<number>(ids) }) : [];
+          const bounds = storeyFitBounds(itemsRef.current, [floor.id], world.scene.three, boxes);
+          if (isUsableBox(bounds)) { await fitToBox(bounds, true, true); return; }
+        }
         const selectedBox = selectedWallBounds(itemsRef.current, selectionRef.current);
         const selected = new Set(selectionRef.current);
         world.scene.three.getObjectByName('manual-items')?.traverse(object => {
@@ -684,8 +697,8 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
         modelBox.getSize(size);
         const maxDim = Math.max(size.x, size.y, size.z, 1);
         // Match fitToBox: maxDim * 0.9 → ~1.4 × maxDim camera distance.
-        const dist = maxDim * 0.9;
         const cam = world.camera.three as THREE.PerspectiveCamera;
+        const dist = maxDim * 0.9;
         cam.near = Math.max(0.01, dist / 1000);
         cam.far = dist * 100;
         cam.updateProjectionMatrix();
@@ -770,50 +783,7 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
     thatOpenFitRef.current?.().catch(console.error);
   }, [fitCount, ifcBuffer]);
 
-  useEffect(() => {
-    if (USE_THAT_OPEN_VIEWER && ifcBuffer) return;
-    if (fitCount === 0 || !sceneRef.current) return;
-    const { scene, camera, controls } = sceneRef.current;
-    const targetBox = new THREE.Box3();
-    const selected = new Set(selection);
 
-    const includeObject = (obj: THREE.Object3D) => {
-      obj.updateWorldMatrix(true, true);
-      const box = new THREE.Box3().setFromObject(obj);
-      if (!box.isEmpty()) targetBox.union(box);
-    };
-
-    const manualGroup = scene.getObjectByName('manual-items');
-    if (manualGroup && selected.size > 0) {
-      manualGroup.traverse((obj) => {
-        const itemId = obj.userData?.itemId;
-        if (typeof itemId === 'string' && selected.has(itemId)) includeObject(obj);
-      });
-    }
-
-    if (targetBox.isEmpty()) {
-      const ifcGroup = scene.getObjectByName('ifc-model');
-      if (manualGroup) includeObject(manualGroup);
-      if (ifcGroup) includeObject(ifcGroup);
-    }
-
-    if (!isUsableBox(targetBox)) return;
-
-    const center = new THREE.Vector3();
-    const size = new THREE.Vector3();
-    targetBox.getCenter(center);
-    targetBox.getSize(size);
-    const maxDim = Math.max(size.x, size.y, size.z, 1);
-    const distance = Math.max(maxDim * 1.8, 5);
-
-    camera.near = Math.max(0.01, distance / 1000);
-    camera.far = distance * 100;
-    camera.position.set(center.x + distance, center.y + distance * 0.75, center.z + distance);
-    camera.lookAt(center);
-    camera.updateProjectionMatrix();
-    controls.target.copy(center);
-    controls.update();
-  }, [fitCount, selection, sceneKey]);
 
   // Initialize Three.js scene (vanilla path — skipped entirely when ThatOpen is active)
   useEffect(() => {
@@ -1016,6 +986,7 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
 
       meshObj.applyMatrix4(ifcMatrixToThree(transform));
       meshObj.userData.expressID = mesh.expressID;
+      if (item) meshObj.userData.itemId = item.id;
       meshObj.castShadow = true;
       meshObj.receiveShadow = true;
 
@@ -1213,6 +1184,7 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
       Door:      ['IFCDOOR', 'IFCDOORSTANDARDCASE'],
       Window:    ['IFCWINDOW', 'IFCWINDOWSTANDARDCASE', 'IFCCURTAINWALL', 'IFCPLATE', 'IFCMEMBER'],
       Room:      ['IFCSPACE'],
+      VirtualElement: ['IFCVIRTUALELEMENT'],
       Slab:      ['IFCSLAB', 'IFCFOOTING'],
           Roof:      ['IFCROOF'],
       Ceiling:   ['IFCCOVERING'],
@@ -1224,7 +1196,7 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
     visibilityReady.current = (async () => {
       await hider.set(true);
       for (const [type, ifcNames] of Object.entries(TYPE_TO_IFC)) {
-        const visible = type === 'Room' ? false : !hiddenTypes?.has(type);
+        const visible = type === 'Room' || type === 'VirtualElement' ? false : !hiddenTypes?.has(type);
         const existing = ifcNames.filter(name => classifier.list.get('Categories')?.has(name));
         if (existing.length === 0) continue;
         try {
@@ -1243,7 +1215,7 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
       const model = modelId && fragmentsMgrRef.current?.list.get(modelId);
       if (model) {
         const guids = Object.values(items)
-          .filter(item => isOperableModel(item, items) || (item.type === 'Furniture' && detailed?.has(item.model)))
+          .filter(item => isOperableModel(item, items) || (item.type === 'Furniture' && !!furnitureSourceOf(detailed, item)))
           .map(item => item.GlobalId);
         if (guids.length) {
           const ids = await model.getLocalIdsByGuids(guids);
@@ -1371,7 +1343,7 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
     rigs.clear();
     for (const key of openingStates.keys()) if (!items[key]) openingStates.delete(key);
     for (const item of Object.values(items)) {
-      const furnitureSource = item.type === 'Furniture' && detailed?.get(item.model);
+      const furnitureSource = item.type === 'Furniture' && furnitureSourceOf(detailed, item);
       const opening = isOperableModel(item, items);
       if (!opening && !furnitureSource && !isManual(item.id) && !(item as any).isGenericIfcElement) continue;
       if (!isItemInStoreyScope(item,storeyId,showAllStoreys)) continue;
@@ -1642,7 +1614,7 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
         const itemGroup = furnitureSource
           ? detailedFurniture(item, furnitureSource, selection.includes(item.id))
           : buildFurnitureModel(item, { translucentFallback: thatOpenMode });
-        itemGroup.position.set(x + w / 2, 0, -y - d / 2);
+        itemGroup.position.set(x + w / 2, (item as any).geom.elevation ?? 0, -y - d / 2);
         itemGroup.rotation.y = rotation;
 
         // Attach item meta and add to group
@@ -1821,7 +1793,8 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
     const ifcGroup = scene.getObjectByName('ifc-model');
     const hasVisibleIfcMeshes = Boolean(ifcGroup && ifcGroup.children.length > 0);
     if (!thatOpenMode && (!meshes || meshes.length === 0 || !hasVisibleIfcMeshes) && (!cameraViewState || scopeChanged)) {
-      const box = new THREE.Box3().setFromObject(group);
+      const box = storeyFitBounds(items, selection, scene);
+      if (box.isEmpty()) box.setFromObject(group);
       if (!box.isEmpty()) {
         const center = new THREE.Vector3();
         const size = new THREE.Vector3();
@@ -1838,6 +1811,53 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
       }
     }
   }, [items, storeyId, meshes, selection, sceneKey, centerOffset, ifcBuffer, hiddenTypes, showBgImage, showAllStoreys, detailed]);
+  // Fit after rebuilding the scene, only on a fit request or a new scene.
+  useEffect(() => {
+    if (USE_THAT_OPEN_VIEWER && ifcBuffer) return;
+    if (fitCount === 0 || !sceneRef.current) return;
+    const { scene, camera, controls } = sceneRef.current;
+    const targetBox = storeyFitBounds(itemsRef.current, selectionRef.current, scene);
+    const fittingStorey = !targetBox.isEmpty();
+    const selected = new Set(selectionRef.current);
+
+    const includeObject = (obj: THREE.Object3D) => {
+      obj.updateWorldMatrix(true, true);
+      const box = new THREE.Box3().setFromObject(obj);
+      if (!box.isEmpty()) targetBox.union(box);
+    };
+
+    const manualGroup = scene.getObjectByName('manual-items');
+    if (targetBox.isEmpty() && manualGroup && selected.size > 0) {
+      manualGroup.traverse((obj) => {
+        const itemId = obj.userData?.itemId;
+        if (typeof itemId === 'string' && selected.has(itemId)) includeObject(obj);
+      });
+    }
+
+    if (targetBox.isEmpty()) {
+      const ifcGroup = scene.getObjectByName('ifc-model');
+      if (manualGroup) includeObject(manualGroup);
+      if (ifcGroup) includeObject(ifcGroup);
+    }
+
+    if (!isUsableBox(targetBox)) return;
+
+    const center = new THREE.Vector3();
+    const size = new THREE.Vector3();
+    targetBox.getCenter(center);
+    targetBox.getSize(size);
+    const maxDim = Math.max(size.x, size.y, size.z, 1);
+    const distance = fittingStorey ? storeyCameraOffset(targetBox, camera.getEffectiveFOV(), camera.aspect) : Math.max(maxDim * 1.8, 5);
+
+    camera.near = Math.max(0.01, distance / 1000);
+    camera.far = distance * 100;
+    camera.position.set(center.x + distance, center.y + distance * 0.75, center.z + distance);
+    camera.lookAt(center);
+    camera.updateProjectionMatrix();
+    controls.target.copy(center);
+    controls.update();
+  }, [fitCount, sceneKey, ifcBuffer]);
+
   useEffect(() => {
     if (!realistic || !sceneRef.current) return;
     const { scene, renderer } = sceneRef.current;
@@ -1877,15 +1897,16 @@ export default function Canvas3D({ viewportRef, sectionToolHost, addItem, update
         if (request.fit) {
           if (world && thatOpenFitRef.current) { await thatOpenFitRef.current(); position.copy(camera.position); target = world.camera.controls.getTarget(new THREE.Vector3()); }
           else {
-            const box = new THREE.Box3();
-            scene.traverseVisible(object => {
+            const box = storeyFitBounds(itemsRef.current, selectionRef.current, scene);
+            const fittingStorey = !box.isEmpty();
+            if (box.isEmpty()) scene.traverseVisible(object => {
               if (object instanceof THREE.Mesh && object.userData.itemId) box.union(new THREE.Box3().setFromObject(object));
             });
             // Manual items can store their identity on a parent group.
             if (box.isEmpty()) { const group = scene.getObjectByName('manual-items'); if (group) box.setFromObject(group); }
             if (!isUsableBox(box)) throw new Error('No visible geometry to fit.');
             box.getCenter(target); const size = box.getSize(new THREE.Vector3());
-            position.copy(target).add(new THREE.Vector3(1, 0.75, 1).multiplyScalar(Math.max(size.x, size.y, size.z, 1) * 1.8));
+            position.copy(target).add(new THREE.Vector3(1, 0.75, 1).multiplyScalar(fittingStorey ? storeyCameraOffset(box, camera.getEffectiveFOV(), camera.aspect) : Math.max(size.x, size.y, size.z, 1) * 1.8));
           }
         }
         if (request.target) target.set(...request.target);

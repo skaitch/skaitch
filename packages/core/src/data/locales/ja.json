@@ -706,6 +706,8 @@
   "Stove height": "ストーブの高さ",
   "Flue pipe diameter": "煙突管の直径",
   "Columns": "柱",
+  "Open sides": "開放された辺",
+  "Open side of a room: there is no wall here, and nothing to show in 3D.": "部屋の開放された辺：ここには壁がなく、3Dに表示するものはありません。",
   "Chimneys and stoves": "煙突とストーブ",
   "Fire": "火災",
   "Fire safety": "防火安全",
@@ -748,5 +750,10 @@
   "Reads images": "画像を読み取れます",
   "Edits the project": "プロジェクトを編集できます",
   "BIM assistant": "BIMアシスタント",
-  "The model stopped without answering or acting. Try again, or choose another model in the AI settings.": "モデルは回答も操作もせずに停止しました。再試行するか、AI 設定で別のモデルを選択してください。"
+  "The model stopped without answering or acting. Try again, or choose another model in the AI settings.": "モデルは回答も操作もせずに停止しました。再試行するか、AI 設定で別のモデルを選択してください。",
+  "Open side": "開放された辺",
+  "Open side (O)": "開放された辺 (O)",
+  "Drag along the side of a room that has no wall.": "壁のない部屋の辺に沿ってドラッグしてください。",
+  "No room has a side here. Draw along the outline of a room.": "ここには部屋の辺がありません。部屋の輪郭に沿って描いてください。",
+  "There is already a wall or an open side here.": "ここにはすでに壁または開放された辺があります。"
 }

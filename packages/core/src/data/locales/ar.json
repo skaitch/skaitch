@@ -706,6 +706,8 @@
   "Stove height": "ارتفاع المدفأة",
   "Flue pipe diameter": "قطر الأنبوب",
   "Columns": "الأعمدة",
+  "Open sides": "الجوانب المفتوحة",
+  "Open side of a room: there is no wall here, and nothing to show in 3D.": "جانب مفتوح من الغرفة: لا يوجد جدار هنا ولا شيء يُعرض في العرض ثلاثي الأبعاد.",
   "Chimneys and stoves": "المداخن والمدافئ",
   "Fire": "حريق",
   "Fire safety": "السلامة من الحرائق",
@@ -748,5 +750,10 @@
   "Reads images": "يقرأ الصور",
   "Edits the project": "يعدّل المشروع",
   "BIM assistant": "مساعد BIM",
-  "The model stopped without answering or acting. Try again, or choose another model in the AI settings.": "توقف النموذج دون إجابة أو تنفيذ أي إجراء. حاول مرة أخرى أو اختر نموذجًا آخر في إعدادات الذكاء الاصطناعي."
+  "The model stopped without answering or acting. Try again, or choose another model in the AI settings.": "توقف النموذج دون إجابة أو تنفيذ أي إجراء. حاول مرة أخرى أو اختر نموذجًا آخر في إعدادات الذكاء الاصطناعي.",
+  "Open side": "جانب مفتوح",
+  "Open side (O)": "جانب مفتوح (O)",
+  "Drag along the side of a room that has no wall.": "اسحب على طول جانب الغرفة الذي لا جدار له.",
+  "No room has a side here. Draw along the outline of a room.": "لا يوجد جانب لأي غرفة هنا. ارسم على طول محيط غرفة.",
+  "There is already a wall or an open side here.": "يوجد هنا بالفعل جدار أو جانب مفتوح."
 }

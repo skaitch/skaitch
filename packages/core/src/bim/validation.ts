@@ -23,7 +23,7 @@ export function validateItems(value: unknown): ItemsMap {
       if (item[key] !== undefined && typeof item[key] !== 'string') throw new InputError('Métadonnée BIM invalide.');
     }
     if (item.parentId != null && typeof item.parentId !== 'string') throw new InputError('Parent BIM invalide.');
-    if (['Wall', 'Room', 'Door', 'Window', 'Slab', 'Roof', 'Stair', 'Storey', 'Furniture', 'GenericElement', 'Technical', 'Column', 'Chimney', 'Dimension', 'Marker', 'Section'].includes(item.type)) record(item.geom);
+    if (['Wall', 'Room', 'Door', 'Window', 'Slab', 'Roof', 'Stair', 'Storey', 'Furniture', 'GenericElement', 'Technical', 'Column', 'Chimney', 'VirtualElement', 'Dimension', 'Marker', 'Section'].includes(item.type)) record(item.geom);
     if (item.type === 'Column' || item.type === 'Chimney') {
       for (const key of ['x', 'y', 'w', 'd', 'h']) if (typeof item.geom[key] !== 'number') throw new InputError('Géométrie d’élément structurel invalide.');
       if (item.geom.w <= 0 || item.geom.d <= 0 || item.geom.h <= 0) throw new InputError('Dimensions d’élément structurel invalides.');
@@ -31,6 +31,10 @@ export function validateItems(value: unknown): ItemsMap {
     if (item.type === 'Wall') {
       for (const key of ['x1', 'y1', 'x2', 'y2', 'thickness', 'height']) if (typeof item.geom[key] !== 'number') throw new InputError('Géométrie de mur invalide.');
       if (item.geom.thickness <= 0 || item.geom.height <= 0) throw new InputError('Dimensions de mur invalides.');
+    }
+    if (item.type === 'VirtualElement') {
+      for (const key of ['x1', 'y1', 'x2', 'y2', 'height']) if (typeof item.geom[key] !== 'number') throw new InputError('Géométrie de côté ouvert invalide.');
+      if (!Array.isArray(item.boundedSpaces) || item.boundedSpaces.some((s: unknown) => typeof s !== 'string')) throw new InputError('Pièces d’un côté ouvert invalides.');
     }
     if (item.type === 'Door' || item.type === 'Window') {
       if (typeof item.geom.wallId !== 'string' || items[item.geom.wallId]?.type !== 'Wall') throw new InputError('Mur hôte introuvable.');
