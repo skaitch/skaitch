@@ -323,3 +323,15 @@ p { margin: 0; }
 .survey-shots .phone-frame { width: min(240px, 100%); }
 .survey-shots figcaption { color: var(--muted); font-size: 15px; text-align: center; }
 @media (max-width: 760px) { .survey-shots { grid-template-columns: 1fr; gap: 28px; } }
+
+.download-stats { margin-top: 32px; }
+.download-stats p { color: var(--muted); font-size: 14px; }
+.download-stats dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 16px;
+  margin: 20px 0 0;
+}
+.download-stats dl div { border-left: 2px solid var(--rule); padding-left: 12px; }
+.download-stats dt { font-size: 14px; }
+.download-stats dd { margin: 0; font: 600 22px var(--mono, monospace); }

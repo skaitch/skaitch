@@ -200,7 +200,7 @@
           <p class="prod-lead" data-i18n="prod.survey.d">The site-survey app: measure each room on your phone, then bring the survey into skAItch.</p>
           <ul class="prod-feats">
             <li data-i18n="prod.survey.f1">Works fully offline</li>
-            <li data-i18n="prod.survey.f2">Walls, openings and photos per room</li>
+            <li data-i18n="prod.survey.f2">Walls, open sides, openings and photos per room</li>
             <li data-i18n="prod.survey.f3">Rooms placed together through their shared walls</li>
             <li data-i18n="prod.survey.f4">Photos re-encoded without location data</li>
             <li data-i18n="prod.survey.f5">Export as a file or send to your account</li>
@@ -223,10 +223,13 @@
           <img src="media/app-plan-2d.png" width="1800" height="1045" loading="lazy" alt="skAItch desktop: the sample house modelled over its imported plan, with the project tree" data-i18n-alt="editor.alt" />
         </figure>
         <dl class="caps">
-          <div><dt data-i18n="cap.ifc.t">IFC4 import and export</dt><dd data-i18n="cap.ifc.d">Open existing files and hand back standard IFC, readable by the BIM software on the market.</dd></div>
-          <div><dt data-i18n="cap.walls.t">Walls, openings, rooms</dt><dd data-i18n="cap.walls.d">Wall connections, parametric doors and windows, computed room areas.</dd></div>
+          <div><dt data-i18n="cap.ifc.t">IFC4 import and export</dt><dd data-i18n="cap.ifc.d">Open existing files and hand back standard IFC, with measured quantities, room boundaries and true north.</dd></div>
+          <div><dt data-i18n="cap.walls.t">Walls, openings, rooms</dt><dd data-i18n="cap.walls.d">Wall connections, parametric doors and windows, computed room areas. An open-plan kitchen stays a room of its own: its open side needs no wall.</dd></div>
           <div><dt data-i18n="cap.roofs.t">Roofs, slabs, stairs</dt><dd data-i18n="cap.roofs.d">Pitched roofs, slabs from an outline, straight, quarter-turn or spiral stairs.</dd></div>
           <div><dt data-i18n="cap.sheets.t">Sheets and sections</dt><dd data-i18n="cap.sheets.d">Plan views, sections and dimensions laid out, ready to export and print.</dd></div>
+          <div><dt data-i18n="cap.walk.t">Walk through in 3D</dt><dd data-i18n="cap.walk.d">Tour the model at eye level and open its doors and windows, with detailed furniture in place.</dd></div>
+          <div><dt data-i18n="cap.sun.t">Sunlight by date and time</dt><dd data-i18n="cap.sun.d">Set the site and true north, then see where sun and shadow fall at any hour of the year.</dd></div>
+          <div><dt data-i18n="cap.check.t">You approve AI changes</dt><dd data-i18n="cap.check.d">Turn validation on, and each change the assistant wants to make waits for your go-ahead before it reaches the model.</dd></div>
           <div><dt data-i18n="cap.desk.t">Web and desktop</dt><dd data-i18n="cap.desk.d">In the browser, or as an app for Windows, macOS and Linux.</dd></div>
           <div><dt data-i18n="cap.lang.t">Eleven languages</dt><dd data-i18n="cap.lang.d">English, French, German, Spanish, Arabic, Chinese, Japanese and four more.</dd></div>
         </dl>
@@ -295,6 +298,11 @@
             <div class="pf-btns"><a class="btn btn-line" data-store="android">Android</a><a class="btn btn-line" data-store="ios">iOS</a></div>
           </li>
         </ul>
+        <section class="download-stats" hidden>
+          <h3><span id="dl-count"></span> <span data-i18n="dl.stats">binary downloads</span></h3>
+          <p data-i18n="dl.source">GitHub counts across all releases, including updates.</p>
+          <dl id="dl-breakdown"></dl>
+        </section>
         <p class="releases" id="dl-releases" hidden><a href="#" data-i18n="dl.releases">All releases and their notes</a></p>
       </div>
     </section>
@@ -341,5 +349,6 @@
 
   <script src="i18n.js"></script>
   <script src="main.js"></script>
+  <script src="download-stats.js"></script>
 </body>
 </html>
