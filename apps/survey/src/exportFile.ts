@@ -1,10 +1,11 @@
 import { Capacitor } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
+import { version } from '../package.json';
 import { loadPhoto } from './storage';
 import { SURVEY_EXTENSION, SURVEY_MIME, withoutCaptures, writeSurveyFile, type Survey } from '@skaitch/core/survey/surveyFile';
 
-export const APP_VERSION = '0.12.0';
+export const APP_VERSION = version;
 
 function bytesToBase64(bytes: Uint8Array) {
   let binary = '';
