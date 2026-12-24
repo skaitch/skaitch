@@ -44,6 +44,12 @@ Surveys are saved to IndexedDB on every edit, with their format version, and mig
 
 Optional. In skAItch, a storey's Survey tab › "Pair a phone" creates a pairing key; paste it in the app (Export › Pair with skAItch). The key only allows sending surveys to that account and can be revoked from skAItch.
 
+## Signature of the released APK
+
+Android only accepts an update signed with the key of the installed app. The release workflow signs every APK with one permanent key, from the secrets `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`, and fails if the certificate is another. The key itself is never committed; losing it means every user must uninstall the app once, which deletes their surveys. That was the case up to v0.17.2, whose APKs were each signed with a throwaway key.
+
+Local builds keep the machine's debug key, so they cannot update an app installed from a release, nor the reverse.
+
 ## Room capture trial (ADR 0024)
 
 Debug builds on ARCore phones show "Film the room (trial)" in a room's sheet. It checks one thing: whether the alignment on two corners holds without LiDAR.

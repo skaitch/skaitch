@@ -20,6 +20,18 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Released APKs are signed with one permanent key: Android refuses an update signed with another.
+    // Without these variables (local builds), the machine's own debug key signs.
+    if (System.getenv('ANDROID_KEYSTORE')) {
+        signingConfigs {
+            debug {
+                storeFile file(System.getenv('ANDROID_KEYSTORE'))
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias 'survey'
+                keyPassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled false

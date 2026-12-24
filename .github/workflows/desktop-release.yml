@@ -98,9 +98,23 @@ jobs:
       - name: Build the web bundle and sync it into the Android project
         working-directory: apps/survey
         run: pnpm run cap:sync
-      - name: Build the APK (debug-signed, for sideloading)
+      - name: Build the APK (debuggable, for sideloading), signed with the permanent key
         working-directory: apps/survey/android
-        run: ./gradlew assembleDebug --no-daemon
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEYSTORE: ${{ runner.temp }}/survey.keystore
+        run: |
+          [ -n "$KEYSTORE_BASE64" ] || { echo "::error::The ANDROID_KEYSTORE_BASE64 secret is missing"; exit 1; }
+          printf %s "$KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE"
+          ./gradlew assembleDebug --no-daemon
+          rm "$ANDROID_KEYSTORE"
+      - name: Check the signature (another one would prevent every update)
+        env:
+          CERTIFICATE_SHA256: c8d71a0857a86f370772253a6e7f760a6bcab6b4f991d661078214f181de631f
+        run: |
+          apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$apksigner" verify --print-certs apps/survey/android/app/build/outputs/apk/debug/app-debug.apk | tee /dev/stderr | grep -q "$CERTIFICATE_SHA256"
       - name: Upload the APK to the release
         env:
           GH_TOKEN: ${{ github.token }}
