@@ -1,7 +1,7 @@
 {
   "name": "@skaitch/desktop",
   "private": true,
-  "version": "0.17.1",
+  "version": "0.17.2",
   "type": "module",
   "description": "skAItch desktop app (Electron)",
   "main": "dist/electron/main.js",
