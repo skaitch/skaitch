@@ -67,4 +67,6 @@ The projection uses the room as drawn, so a wrong cote also shifts the lines. Th
 
 A capture is attached to its room (format 10: a reference; its files stay in the app's private storage until it is deleted there, or its room or survey is). "Send to skAItch" transfers it with the survey to skAItch Desktop, file by file, and only what Desktop lacks (ADR 0025). The exported file and the web leave captures out.
 
-Before this leaves debug builds: the texts in the other languages, and the notice Google requires for apps using ARCore.
+The [notice Google requires](https://developers.google.com/ar/develop/privacy-requirements) for apps using ARCore (`ArCoreNotice.tsx`) is a screen that opens by itself once, on the first launch where filming is available, then from the app settings.
+
+Before this leaves debug builds: the other texts of the capture in the languages besides French and English.

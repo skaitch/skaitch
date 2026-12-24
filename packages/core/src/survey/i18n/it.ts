@@ -550,4 +550,6 @@ export default {
   "{0}: an open side (“{1}”) carries an opening, a technical point or a photo.": "{0}: un lato aperto («{1}») ha un'apertura, un punto tecnico o una foto.",
   "Room “{0}”, wall “{1}”: an open side is linked to a wall.": "Locale «{0}», muro «{1}»: un lato aperto è collegato a un muro.",
   "{0}: assumed placement. Measure, along open side {1}, the distance from {2} to the corner of the room “{3}”, or name a wall of {4} that continues one of a placed room.": "{0}: posizionamento presunto. Misura, lungo il lato aperto {1}, la distanza da {2} all'angolo del locale «{3}», oppure indica un muro di {4} che ne prolunga uno di un locale posizionato.",
+  "ARCore notice": "Informativa ARCore",
+  "This application runs on {arcore} (ARCore), which is provided by Google and governed by the {privacy}.": "Questa applicazione utilizza {arcore} (ARCore), fornito da Google e regolato dalle norme sulla privacy di Google ({privacy}).",
 } as Record<string, string>;

@@ -550,4 +550,6 @@ export default {
   "{0}: an open side (“{1}”) carries an opening, a technical point or a photo.": "{0}: een open zijde (“{1}”) bevat een opening, een technisch punt of een foto.",
   "Room “{0}”, wall “{1}”: an open side is linked to a wall.": "Ruimte “{0}”, muur “{1}”: een open zijde is gekoppeld aan een muur.",
   "{0}: assumed placement. Measure, along open side {1}, the distance from {2} to the corner of the room “{3}”, or name a wall of {4} that continues one of a placed room.": "{0}: veronderstelde plaatsing. Meet langs de open zijde {1} de afstand van {2} tot de hoek van de ruimte “{3}”, of wijs een muur van {4} aan die een muur van een geplaatste ruimte voortzet.",
+  "ARCore notice": "ARCore-melding",
+  "This application runs on {arcore} (ARCore), which is provided by Google and governed by the {privacy}.": "Deze app werkt met {arcore} (ARCore), geleverd door Google en onderworpen aan het privacybeleid van Google ({privacy}).",
 } as Record<string, string>;

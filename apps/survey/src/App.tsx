@@ -13,6 +13,7 @@ import { DEFAULT_SERVER, forgetPairing, loadPairing, pairFromQr, savePairing, se
 import { readQrFromImage, scanLive } from './scanQr';
 import { applyTheme, setTheme, THEMES, useTheme, type ThemeId } from './theme';
 import GlobalPlan from './GlobalPlan';
+import ArCoreNotice, { arCoreNoticeTitle, useArCoreNotice } from './ArCoreNotice';
 import RoomCaptureTrial from './RoomCaptureTrial';
 import { forgottenCaptures, purgeUnusedCaptures, type StoredCapture } from './captures';
 import WallElevation from './WallElevation';
@@ -66,6 +67,8 @@ export default function App() {
   const [archived, setArchived] = useState<Set<string>>(new Set());
   const [showArchives, setShowArchives] = useState(false);
   const [appSettings, setAppSettings] = useState(false);
+  const arCore = useArCoreNotice();
+  const [notice, setNotice] = useState(false);
   const refresh = async () => { const [all, ids] = await Promise.all([listSurveys(), listArchivedIds()]); setArchived(ids); setSurveys(all); };
   useEffect(() => { if (!current) void refresh(); }, [current]);
   const shown = surveys?.filter(s => archived.has(s.id) === showArchives);
@@ -146,9 +149,11 @@ export default function App() {
           <button className="secondary-btn" style={{ width: '100%' }} onClick={() => { reopenHints(); setAppSettings(false); }}>
             {tr('Réafficher toutes les aides', 'Show all help messages again')}
           </button>
+          {arCore.applies && <button className="secondary-btn" style={{ width: '100%', marginTop: 8 }} onClick={() => { setAppSettings(false); setNotice(true); }}>{arCoreNoticeTitle()}</button>}
           <div className="sheet-actions"><button className="primary-btn" onClick={() => setAppSettings(false)}>{tr('Terminé', 'Done')}</button></div>
         </Sheet>
       )}
+      {(notice || (arCore.applies && !arCore.seen)) && <ArCoreNotice onClose={() => { arCore.markSeen(); setNotice(false); }} />}
       {toDelete && (
         <Sheet eyebrow={tr('Suppression', 'Delete')} title={toDelete.name} onClose={() => setToDelete(null)}>
           <div className="notice">{tr('Le relevé sera supprimé définitivement de cet appareil. Exportez-le d’abord si vous voulez le conserver.', 'The survey will be permanently deleted from this device. Export it first to keep it.')}</div>

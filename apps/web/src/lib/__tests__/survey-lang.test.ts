@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { surveyChecks } from '@skaitch/core/survey/checks';
 import { addRectangleRoom, newSurvey, setWallLength } from '@skaitch/core/survey/edit';
-import { setSurveyLanguage } from '@skaitch/core/survey/lang';
+import { SURVEY_LANGUAGES, setSurveyLanguage, tr } from '@skaitch/core/survey/lang';
 
 function survey() {
   let s = newSurvey('House');
@@ -39,5 +39,19 @@ describe('survey messages follow the interface language', () => {
   it('uses English for a language skAItch has not got', () => {
     setSurveyLanguage('sv');
     expect(() => setWallLength(survey(), 'missing', 'w', 1)).toThrow('Room not found: missing');
+  });
+
+  it('gives the ARCore notice and both its links in every language', () => {
+    const en = 'This application runs on {arcore} (ARCore), which is provided by Google and governed by the {privacy}.';
+    for (const lang of SURVEY_LANGUAGES.filter(l => l !== 'fr')) {
+      setSurveyLanguage(lang);
+      const text = tr('', en);
+      if (lang !== 'en') {
+        expect(text, lang).not.toBe(en);
+        expect(tr('', 'ARCore notice'), lang).not.toBe('ARCore notice');
+      }
+      expect(text, lang).toContain('{arcore}');
+      expect(text, lang).toContain('{privacy}');
+    }
   });
 });

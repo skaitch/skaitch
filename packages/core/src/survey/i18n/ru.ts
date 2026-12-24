@@ -550,4 +550,6 @@ export default {
   "{0}: an open side (“{1}”) carries an opening, a technical point or a photo.": "{0}: на открытой стороне («{1}») есть проём, техническая точка или фото.",
   "Room “{0}”, wall “{1}”: an open side is linked to a wall.": "Помещение «{0}», стена «{1}»: открытая сторона связана со стеной.",
   "{0}: assumed placement. Measure, along open side {1}, the distance from {2} to the corner of the room “{3}”, or name a wall of {4} that continues one of a placed room.": "{0}: предполагаемое размещение. Измерьте вдоль открытой стороны {1} расстояние от {2} до угла помещения «{3}» или укажите стену {4}, продолжающую стену размещённого помещения.",
+  "ARCore notice": "Уведомление об ARCore",
+  "This application runs on {arcore} (ARCore), which is provided by Google and governed by the {privacy}.": "Это приложение использует {arcore} (ARCore) — сервис, предоставляемый Google и регулируемый политикой конфиденциальности Google ({privacy}).",
 } as Record<string, string>;

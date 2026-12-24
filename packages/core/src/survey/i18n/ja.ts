@@ -550,4 +550,6 @@ export default {
   "{0}: an open side (“{1}”) carries an opening, a technical point or a photo.": "{0}：開放辺（「{1}」）に開口部、設備ポイント、または写真があります。",
   "Room “{0}”, wall “{1}”: an open side is linked to a wall.": "部屋「{0}」、壁「{1}」：開放辺が壁に連結されています。",
   "{0}: assumed placement. Measure, along open side {1}, the distance from {2} to the corner of the room “{3}”, or name a wall of {4} that continues one of a placed room.": "{0}：仮の配置です。開放辺 {1} に沿って {2} から部屋「{3}」の角までの距離を測るか、配置済みの部屋の壁の延長となる {4} の壁を指定してください。",
+  "ARCore notice": "ARCore に関するお知らせ",
+  "This application runs on {arcore} (ARCore), which is provided by Google and governed by the {privacy}.": "このアプリは {arcore}（ARCore）を利用しています。このサービスは Google が提供し、Google のプライバシー ポリシー（{privacy}）が適用されます。",
 } as Record<string, string>;

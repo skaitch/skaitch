@@ -550,4 +550,6 @@ export default {
   "{0}: an open side (“{1}”) carries an opening, a technical point or a photo.": "{0}: جانب مفتوح («{1}») يحمل فتحة أو نقطة تقنية أو صورة.",
   "Room “{0}”, wall “{1}”: an open side is linked to a wall.": "الغرفة «{0}»، الجدار «{1}»: جانب مفتوح مرتبط بجدار.",
   "{0}: assumed placement. Measure, along open side {1}, the distance from {2} to the corner of the room “{3}”, or name a wall of {4} that continues one of a placed room.": "{0}: موضع مفترض. قس على طول الجانب المفتوح {1} المسافة من {2} إلى زاوية الغرفة «{3}»، أو حدّد جداراً من {4} يكون امتداداً لجدار غرفة موضوعة.",
+  "ARCore notice": "إشعار ARCore",
+  "This application runs on {arcore} (ARCore), which is provided by Google and governed by the {privacy}.": "يعمل هذا التطبيق باستخدام {arcore} ‏(ARCore)، وهي خدمة تقدمها Google وتخضع لسياسة خصوصية Google ‏({privacy}).",
 } as Record<string, string>;

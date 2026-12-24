@@ -550,4 +550,6 @@ export default {
   "{0}: an open side (“{1}”) carries an opening, a technical point or a photo.": "{0}：开放侧（“{1}”）带有开口、技术点或照片。",
   "Room “{0}”, wall “{1}”: an open side is linked to a wall.": "房间“{0}”，墙“{1}”：开放侧与墙相连。",
   "{0}: assumed placement. Measure, along open side {1}, the distance from {2} to the corner of the room “{3}”, or name a wall of {4} that continues one of a placed room.": "{0}：位置为假定。请沿开放侧 {1} 测量从 {2} 到房间“{3}”角点的距离，或指定 {4} 中与已放置房间的墙相延续的一面墙。",
+  "ARCore notice": "ARCore 声明",
+  "This application runs on {arcore} (ARCore), which is provided by Google and governed by the {privacy}.": "本应用依托 {arcore}（ARCore）运行，该服务由 Google 提供，并受 Google 隐私权政策（{privacy}）约束。",
 } as Record<string, string>;
